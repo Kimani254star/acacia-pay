@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Acacia Pay</title><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Acacia Pay"><meta name="theme-color" content="#0E2B29"><script>(function(){try{if('serviceWorker' in navigator&&true)window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});}catch(e){}
+<title>Acacia Pay</title><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Acacia Pay"><meta name="theme-color" content="#000000"><script>(function(){try{if('serviceWorker' in navigator&&true)window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});}catch(e){}
 var dp=null,btn=null;function sa(){return(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true}
 function hide(){if(btn&&btn.parentNode)btn.parentNode.removeChild(btn);btn=null}
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();dp=e;if(sa()||btn)return;try{if(sessionStorage.getItem('acx_install_hidden'))return}catch(x){}
@@ -10,12 +10,11 @@ btn.addEventListener('click',function(ev){if(ev.target&&ev.target.getAttribute&&
 if(document.body)show();else document.addEventListener('DOMContentLoaded',show)});
 window.addEventListener('appinstalled',hide)})();</script><link rel="stylesheet" href="style.css"></head>
 <body>
-<div id="auth" class="center hidden"><div class="card sm"><h1>🌿 Acacia Pay</h1><p class="mut">Use your Acacia account (same login as Books and Inventory)</p>
-<div class="row"><button class="btn o" onclick="tab('in')">Sign in</button><button class="btn o" onclick="tab('up')">Create account</button></div>
-<form id="siForm" onsubmit="doSignIn(event)"><label>Company name<input id="siCompany"></label><label>Email<input id="siEmail" type="email"></label><label>Password<input id="siPass" type="password"></label><p id="siErr" class="err hidden"></p><button class="btn" style="width:100%">Sign in</button></form>
-<form id="suForm" class="hidden" onsubmit="doSignUp(event)"><label>Company name<input id="suCompany"></label><label>Your name<input id="suName"></label><label>Email<input id="suEmail" type="email"></label><label>Password (6+ characters)<input id="suPass" type="password"></label><p id="suErr" class="err hidden"></p><button class="btn" style="width:100%">Create account</button></form></div></div>
+<div id="auth" class="center hidden"><div class="card sm"><img src="acaciabooks-logo.png" alt="Acacia Books" class="logo"><h1>Login</h1><p class="mut">Acacia Pay uses your Books login (same email, company name and password)</p>
+<form id="siForm" onsubmit="doSignIn(event)"><input id="siEmail" type="email" placeholder="Email" autocomplete="email"><input id="siCompany" placeholder="Company Name" autocomplete="organization"><input id="siPass" type="password" placeholder="Password" autocomplete="current-password"><p id="siErr" class="err hidden"></p><button class="btn" style="width:100%">Login</button><p class="lnk"><a href="#" onclick="tab('up');return false">Create account</a></p></form>
+<form id="suForm" class="hidden" onsubmit="doSignUp(event)"><input id="suCompany" placeholder="Company Name"><input id="suName" placeholder="Your name"><input id="suEmail" type="email" placeholder="Email"><input id="suPass" type="password" placeholder="Password (6+ characters)"><p id="suErr" class="err hidden"></p><button class="btn" style="width:100%">Create account</button><p class="lnk"><a href="#" onclick="tab('in');return false">Back to login</a></p></form></div></div>
 <div id="app" class="hidden">
-<aside><div class="brand">🌿 Acacia Pay<small id="coName"></small></div><nav id="nav"></nav>
+<aside><div class="brand"><img src="acaciabooks-logo.png" alt="Acacia Books"><span>Acacia Pay</span><small id="coName"></small></div><nav id="nav"></nav>
 <div class="bal"><span>Wallet balance</span><b id="sbBal"></b></div><button class="out" onclick="signOut()">Log out</button></aside>
 <main id="view"></main></div>
 <div id="modal" class="center hidden"><div class="card sm" id="mBody"></div></div>

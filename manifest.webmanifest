@@ -1,13 +1,13 @@
 {
   "name": "Acacia Pay",
   "short_name": "Pay",
-  "description": "Top up from your bank and pay clients, linked to your Acacia Books company.",
+  "description": "Top up from your Books bank account and pay vendors, linked to your Acacia Books company.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0E2B29",
-  "theme_color": "#0E2B29",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "icons": [
     {
       "src": "icon-192.png",

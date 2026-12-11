@@ -226,5 +226,20 @@
   };
   setTimeout(function () { try { if (w.acxPlanChanged) w.acxPlanChanged(); } catch (e) {} }, 0);
 
-  w.AcaciaCloud = { init: init, signIn: signIn, register: register, addUser: addUser, setRole: setRole, removeUser: removeUser, cacheUser: cacheUser, verifyLocal: verifyLocal, migrate: migrate, start: start, stop: stop, flush: flush, isCloudId: isCloudId, gate: gate, URL: URL_, KEY: KEY_, rpc: rpc, req: req };
+  /* read-only copy of Books' bank accounts and suppliers (same company, Books table company_state).
+     'has' says whether Books has saved that list yet, so an empty answer is never mistaken for "everything was deleted". */
+  async function pullBooks() {
+    if (!ctx || !isCloudId(ctx.companyId)) return null;
+    var r = await req('company_state?select=key,value&company_id=eq.' + enc(ctx.companyId) + '&key=in.(banks,suppliers)');
+    if (!r.ok) return null;
+    var rows = await r.json(), out = { banks: [], suppliers: [], has: { banks: false, suppliers: false } };
+    rows.forEach(function (x) {
+      var v = x.value;
+      for (var n = 0; typeof v === 'string' && n < 3; n++) { try { v = JSON.parse(v); } catch (e) { v = null; } }
+      if (Array.isArray(v) && (x.key === 'banks' || x.key === 'suppliers')) { out[x.key] = v; out.has[x.key] = true; }
+    });
+    return out;
+  }
+
+  w.AcaciaCloud = { pullBooks: pullBooks, init: init, signIn: signIn, register: register, addUser: addUser, setRole: setRole, removeUser: removeUser, cacheUser: cacheUser, verifyLocal: verifyLocal, migrate: migrate, start: start, stop: stop, flush: flush, isCloudId: isCloudId, gate: gate, URL: URL_, KEY: KEY_, rpc: rpc, req: req };
 })(window);
