@@ -16,3 +16,13 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.row>*{flex:1}.note{background:#fff8e1;border:1px solid #f0dc9a;border-radius:8px;padding:10px;font-size:12px;margin-bottom:14px}
 @media(max-width:760px){aside{position:static;width:auto}main{margin:0;padding:14px}nav{display:flex;overflow:auto}nav button{white-space:nowrap}.bal{display:none}}
 #auth{background:rgba(0,0,0,.5)}.logo{display:block;width:110px;margin:0 auto 8px}#auth h1{text-align:center;font-size:15px;color:var(--f)}#auth .mut{text-align:center;font-size:12px}#auth input{margin-bottom:10px}.lnk{text-align:center;font-size:13px;margin:10px 0 0}.lnk a{color:#2563eb}.err{color:#9b1c1c;font-size:12px}.out{margin:6px 14px 4px;background:none;border:1px solid #ffffff33;color:#fff;border-radius:8px;padding:8px;cursor:pointer}
+
+/* dark theme (chosen in Settings > Appearance) */
+html[data-theme="dark"]{--bg:#0f172a;--t:#e5e7eb;color-scheme:dark}
+html[data-theme="dark"] .card,html[data-theme="dark"] .card.sm{background:#1e293b;color:#e5e7eb}
+html[data-theme="dark"] input,html[data-theme="dark"] select{background:#0f172a;color:#e5e7eb;border-color:#334155}
+html[data-theme="dark"] th,html[data-theme="dark"] td{border-bottom-color:#334155}
+html[data-theme="dark"] .btn.o{background:#1e293b;color:#e5e7eb;border-color:#475569}
+html[data-theme="dark"] .mut,html[data-theme="dark"] .kpi small{color:#94a3b8}
+html[data-theme="dark"] .note{background:#3a3217;border-color:#6b5a1d;color:#f3e7b3}
+html[data-theme="dark"] #auth h1{color:#93c5fd}

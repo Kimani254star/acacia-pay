@@ -8,7 +8,7 @@ function show(){if(btn||!document.body)return;btn=document.createElement('div');
 btn.innerHTML='<span>Install app</span><span data-x="1" style="padding:0 8px;opacity:.85;font-size:16px;line-height:1">&times;</span>';
 btn.addEventListener('click',function(ev){if(ev.target&&ev.target.getAttribute&&ev.target.getAttribute('data-x')){try{sessionStorage.setItem('acx_install_hidden','1')}catch(x){}hide();return}if(!dp)return;dp.prompt();dp.userChoice.then(function(){dp=null;hide()},function(){})});document.body.appendChild(btn)}
 if(document.body)show();else document.addEventListener('DOMContentLoaded',show)});
-window.addEventListener('appinstalled',hide)})();</script><link rel="stylesheet" href="style.css"></head>
+window.addEventListener('appinstalled',hide)})();</script><link rel="stylesheet" href="style.css"><script>window.ACACIA_APPEARANCE={sidebar:'aside',items:'aside nav button, aside .out'};</script><script src="acacia-theme.js"></script><script src="acacia-appearance.js"></script></head>
 <body>
 <div id="auth" class="center hidden"><div class="card sm"><img src="acaciabooks-logo.png" alt="Acacia Books" class="logo"><h1>Login</h1><p class="mut">Acacia Pay uses your Books login (same email, company name and password)</p>
 <form id="siForm" onsubmit="doSignIn(event)"><input id="siEmail" type="email" placeholder="Email" autocomplete="email"><input id="siCompany" placeholder="Company Name" autocomplete="organization"><input id="siPass" type="password" placeholder="Password" autocomplete="current-password"><p id="siErr" class="err hidden"></p><button class="btn" style="width:100%">Login</button><p class="lnk"><a href="#" onclick="tab('up');return false">Create account</a></p></form>
