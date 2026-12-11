@@ -48,11 +48,24 @@ function readFields(mode,p){const v=k=>($(p+k)?.value||'').trim();let pd={mode};
   return pd}
 const pdOf=c=>c.pd&&c.pd.mode===modeOf(c.method)?c.pd:(modeOf(c.method)==='M-Pesa'&&c.detail?{mode:'M-Pesa',Phone:phone254(c.detail)||c.detail}:{});
 const hasPd=c=>{return !!(c.pd&&c.pd.sum)||(modeOf(c.method)==='M-Pesa'&&!!phone254(c.detail))};
-const PAGES=[['dash','Dashboard'],['topup','Top up from bank'],['pay','Pay a vendor'],['due','Expenses & tax'],['clients','Vendors & payees'],['txns','Transactions'],['set','Settings']];
+const PAGES=[['dash','Dashboard'],['topup','Top up from bank'],['pay','Pay a vendor'],['due','Expenses & tax'],['clients','Vendors & payees'],['txns','Transactions'],['fees','Fees'],['set','Settings']];
 
 const balance=()=>S.txns.reduce((b,t)=>t.status==='failed'?b:b+(t.type==='topup'?(t.status==='completed'?t.amount:0):-(t.amount+t.fee)),0);
 const pending=()=>S.txns.filter(t=>t.type==='topup'&&t.status==='pending').reduce((a,t)=>a+t.amount,0);
 const fee=a=>{const k=W()==='KES'?1:(rateTo('KES')||1);return Math.round((a*S.set.feePct/100+S.set.feeFlat*k)*100)/100};
+
+/* ---- fees report: every wallet payment's charge, by month ---- */
+let feeMonth='all';
+const r2=n=>Math.round((+n||0)*100)/100;
+const isFee=t=>t.type==='payment'&&t.status!=='failed'&&(+t.fee||0)>0;
+const mk=t=>{const d=new Date(t.date);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const mlabel=k=>new Date(+k.slice(0,4),+k.slice(5)-1,1).toLocaleString('en-KE',{month:'long',year:'numeric'});
+const feeRows=()=>S.txns.filter(isFee).filter(t=>feeMonth==='all'||mk(t)===feeMonth).sort((a,b)=>a.date-b.date);
+function dlCsv(name,r){const b=new Blob([r.map(x=>x.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n')],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
+function feesCsv(){const rows=feeRows(),d=t=>{const x=new Date(t.date);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+  dlCsv('acacia-pay-fees-'+feeMonth+'.csv',[['Date','Ref','Payee','Type','Method','Status','Amount paid','Fee','Currency']].concat(rows.map(t=>[d(t),t.id,t.name,KINDS[t.kind]||'Vendor',t.method||'',t.status,r2(t.amount),r2(t.fee),W()]),[['Total','','','','','',r2(rows.reduce((a,t)=>a+t.amount,0)),r2(rows.reduce((a,t)=>a+t.fee,0)),W()]]))}
+function feesMonthCsv(){const all=S.txns.filter(isFee),ms=[...new Set(all.map(mk))].sort();
+  dlCsv('acacia-pay-fees-by-month.csv',[['Month','Payments','Paid out','Fees','Currency']].concat(ms.map(k=>{const r=all.filter(t=>mk(t)===k);return[k,r.length,r2(r.reduce((a,t)=>a+t.amount,0)),r2(r.reduce((a,t)=>a+t.fee,0)),W()]})))}
 
 const gateway={configured:()=>!!S.set.endpoint,async send(t){
   const r=await fetch(S.set.endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({company:U().companyId},t))});
@@ -81,7 +94,7 @@ const paidRefs=()=>new Set(S.txns.filter(t=>t.booksRef&&t.status!=='failed').map
 const due=(kind)=>{const p=paidRefs();return [].concat(kind==='tax'?[]:(S.books.exp||[]).map(x=>Object.assign({kind:'expense'},x)),kind==='expense'?[]:(S.books.tax||[]).map(x=>Object.assign({kind:'tax'},x))).filter(x=>!p.has(x.kind+':'+x.id))};
 const kindOf=c=>c.kind||'vendor';
 const KINDS={vendor:'Vendor',expense:'Expense',tax:'Tax'};
-const sysBank=b=>b.system||/^(undeposited funds|petty cash)$/i.test(b.name||'')||String(b.accountNumber||'').toUpperCase()==='SYSTEM';
+const sysBank=b=>b.system||/^(undeposited funds|petty cash)$/i.test(b.name||'')||/acacia\s*pay/i.test(b.name||'')||String(b.accountNumber||'').toUpperCase()==='SYSTEM';
 const bankLabel=b=>(b.name||'Bank')+(b.accountNumber?' · '+b.accountNumber:'');
 const booksBanks=()=>(S.books.banks||[]).filter(b=>!sysBank(b));
 let syncMsg='';
@@ -89,7 +102,7 @@ async function syncBooks(){let r;
   try{r=await AcaciaCloud.pullBooks()}catch(e){r=null}
   if(!r){syncMsg='Could not reach Books data. Showing the last copy.';return false}
   let added=0,upd=0,gone=0;
-  if(r.has.banks){if(r.base)S.books.base=r.base;if(!S.set.curChosen&&S.books.base)S.set.cur=S.books.base;
+  if(r.has.banks){if(r.base)S.books.base=r.base;if(!S.set.curChosen&&S.books.base&&!S.txns.length)S.set.cur=S.books.base;
   S.books.banks=r.banks.map(b=>({balance:+b.balance||0,name:b.name||'',accountNumber:b.accountNumber||'',currency:String(b.currency||S.books.base||'KES').toUpperCase(),system:!!b.system}));
     const sel=booksBanks().find(b=>bankLabel(b)===S.set.booksBank);
     if(sel){S.set.bank=sel.name;S.set.acctNo=sel.accountNumber||S.set.acctNo}}
@@ -146,10 +159,16 @@ pay(){if(!S.clients.length)return`<h2>Pay</h2><div class="card"><p>No payees yet
 clients(){return`<h2>Vendors & payees</h2>${syncBar()}<div class="card"><div class="row"><button class="btn" style="flex:0;white-space:nowrap" onclick="editClient('')">+ Add vendor</button></div>
  ${S.clients.length?`<table><tr><th>Name</th><th>Type</th><th>Mode</th><th>Details</th><th></th></tr>${S.clients.map(c=>`<tr><td>${esc(c.name)}${c.src==='books'?' <span class="pill completed">Books</span>':''}</td><td>${KINDS[kindOf(c)]}</td><td>${esc(modeOf(c.method))}</td><td>${hasPd(c)?esc((c.pd&&c.pd.sum)||c.detail):'<span class="err">Add payment details</span>'}</td><td><button class="btn s o" onclick="editClient('${c.id}')">Edit</button> ${c.src==='books'?'':`<button class="btn s o" onclick="delClient('${c.id}')">Remove</button>`}</td></tr>`).join('')}</table>`:'<p class="mut">Nothing yet. Vendors, expenses and tax payments from Books appear here automatically.</p>'}</div>`},
 txns(){return`<h2>Transactions</h2><div class="row"><button class="btn o" style="flex:0" onclick="csv()">Export CSV</button></div><div class="card">${txTable(S.txns.slice().reverse(),1)}</div>`},
+fees(){const all=S.txns.filter(isFee),months=[...new Set(all.map(mk))].sort().reverse();if(feeMonth!=='all'&&!months.includes(feeMonth))feeMonth='all';
+ const sums=months.map(k=>{const r=all.filter(t=>mk(t)===k);return{k,n:r.length,paid:r2(r.reduce((a,t)=>a+t.amount,0)),fee:r2(r.reduce((a,t)=>a+t.fee,0))}}),rows=feeRows(),tot=r2(rows.reduce((a,t)=>a+t.fee,0));
+ return`<h2>Fees</h2><div class="note">Charges taken from the wallet on each payment, in ${W()}. In Books, record each one (or one monthly total) as a <b>Bank charges</b> expense paid from your Acacia Pay Wallet account so it matches the statement. Cancelled and failed payments are left out because no fee is kept.</div>
+ <div class="card" style="margin-bottom:14px"><b>By month</b>${sums.length?`<table><tr><th>Month</th><th class="r">Payments</th><th class="r">Paid out</th><th class="r">Fees</th></tr>${sums.map(x=>`<tr><td>${mlabel(x.k)}</td><td class="r">${x.n}</td><td class="r">${money(x.paid)}</td><td class="r"><b>${money(x.fee)}</b></td></tr>`).join('')}</table>`:'<p class="mut">No fees yet. They appear here once you make a payment.</p>'}</div>
+ <div class="row"><label style="margin:0">Show<select onchange="feeMonth=this.value;go('fees')"><option value="all">All months</option>${months.map(k=>`<option value="${k}" ${k===feeMonth?'selected':''}>${mlabel(k)}</option>`).join('')}</select></label><button class="btn o" style="flex:0;white-space:nowrap" onclick="feesCsv()">Export fees CSV</button><button class="btn o" style="flex:0;white-space:nowrap" onclick="feesMonthCsv()">Export monthly totals</button></div>
+ <div class="card"><b>${feeMonth==='all'?'All months':mlabel(feeMonth)}</b>${rows.length?`<table><tr><th>Date</th><th>Ref</th><th>Payee</th><th>Status</th><th class="r">Paid</th><th class="r">Fee</th></tr>${rows.map(t=>`<tr><td>${fmtD(t.date)}</td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${badge(t.status)}</td><td class="r">${money(t.amount)}</td><td class="r">${money(t.fee)}</td></tr>`).join('')}<tr><td colspan="5"><b>Total fees</b></td><td class="r"><b>${money(tot)}</b></td></tr></table>`:'<p class="mut">Nothing for this month.</p>'}</div>`},
 set(){const s=S.set;const f=(k,l,t='text')=>`<label>${l}<input data-k="${k}" type="${t}" value="${esc(s[k])}"></label>`;
  return`<h2>Settings</h2><div class="note">To send payments automatically, point Server endpoint at your own backend that talks to your provider (Pesapal, M-Pesa Daraja or your bank). It receives the payment as JSON and must reply {"ok":true}. Keep provider keys on that server. Without an endpoint, payments stay "processing" until you mark them paid.</div><div class="card" style="margin-bottom:14px"><b>Currency</b><div class="grid" style="margin-top:8px"><label>Default currency (wallet)${curSel('sCur',W())}</label><p class="mut" style="align-self:end">Books base currency: <b>${esc(S.books.base||'KES')}</b>. Amounts in other currencies (bank accounts, vendors, expenses) are converted to the default currency at the rates below.</p></div>
  <table><tr><th>Currency</th><th>Rate picked online</th><th>Your own rate (optional)</th></tr>${cursInUse().filter(x=>x!==W()).map(x=>{const a=+S.fx.api[x],auto=S.fx.base===W()&&a>0?1/a:null;return`<tr><td>1 ${x} =</td><td>${auto?auto.toFixed(4)+' '+W():'<span class="mut">not loaded</span>'}</td><td><input data-fx="${x}" inputmode="decimal" placeholder="auto" value="${S.fx.manual[x]||''}"></td></tr>`}).join('')}</table>
- <p class="mut" style="margin-top:8px">${S.fx.at?'Rates updated '+fmtD(S.fx.at)+' from open.er-api.com, refreshed automatically.':'Rates not loaded yet (needs internet).'} Leave "Your own rate" empty to use the online rate. The fee is in KES and is converted if your default currency is different.</p></div><div class="grid"><div class="card"><b>Gateway</b>${f('endpoint','Server endpoint URL','url')}${f('feePct','Fee %','number')}${f('feeFlat','Flat fee (KES)','number')}</div><div class="card"><b>Collection account (where you send bank transfers)</b><label>Use a bank account from Books<select id="sBooksBank"><option value="">Enter manually</option>${booksBanks().map(b=>`<option ${bankLabel(b)===s.booksBank?'selected':''}>${esc(bankLabel(b))}</option>`).join('')}</select></label>${f('acctName','Account name')}${f('bank','Bank')}${f('acctNo','Account number')}${f('branch','Branch')}</div></div><button class="btn" onclick="saveSet()">Save settings</button><div data-acacia-appearance style="margin-top:22px"></div>`}};
+ <p class="mut" style="margin-top:8px">${S.fx.at?'Rates updated '+fmtD(S.fx.at)+' from open.er-api.com, refreshed automatically.':'Rates not loaded yet (needs internet).'} Leave "Your own rate" empty to use the online rate. Changing the default currency converts the wallet balance and past transactions at the rate shown (1 new currency = how many of the current one). The fee is in KES and is converted if your default currency is different.</p></div><div class="grid"><div class="card"><b>Gateway</b>${f('endpoint','Server endpoint URL','url')}${f('feePct','Fee %','number')}${f('feeFlat','Flat fee (KES)','number')}</div><div class="card"><b>Collection account (where you send bank transfers)</b><label>Use a bank account from Books<select id="sBooksBank"><option value="">Enter manually</option>${booksBanks().map(b=>`<option ${bankLabel(b)===s.booksBank?'selected':''}>${esc(bankLabel(b))}</option>`).join('')}</select></label>${f('acctName','Account name')}${f('bank','Bank')}${f('acctNo','Account number')}${f('branch','Branch')}</div></div><button class="btn" onclick="saveSet()">Save settings</button><div data-acacia-appearance style="margin-top:22px"></div>`}};
 const AFTER={set:()=>ensureRates(),pay:()=>{const pr=window._preset;window._preset=null;if(pr)$('pK').value=pr.kind;pk(pr);},topup:()=>tb?.()};
 function pk(pr){const k=$('pK').value,list=S.clients.filter(c=>kindOf(c)===k);$('pC').innerHTML=list.length?list.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''):'<option value="">(none yet)</option>';
   if(pr){const c=S.clients.find(x=>x.booksId&&x.name===pr.payee&&kindOf(x)===k);if(c)$('pC').value=c.id}
@@ -165,10 +184,23 @@ function tc(){const el=$('tConv');if(!el)return;const c=$('tCur').value,a=num($(
 function pf(){if(!$('pFee'))return;const a=num($('pA')?.value),c=$('pCur').value,w=conv(a,c);
   if(w==null){$('pFee').textContent=`No exchange rate for ${c} yet (needs internet, or set one in Settings).`;return}
   $('pFee').innerHTML=(c!==W()&&a?`${money(a,c)} ≈ <b>${money(w)}</b> (1 ${c} = ${rateTo(c).toFixed(4)} ${W()})<br>`:'')+`Transaction fee ${money(fee(w))}`+(a?` · total from wallet <b>${money(w+fee(w))}</b>`:'')}
-async function saveSet(){const nc=$('sCur').value;let changed=false;
-  if(nc!==S.set.cur){if(S.txns.length&&!confirm(`Your wallet is held in ${S.set.cur}. Changing the default currency to ${nc} will show existing amounts in ${nc} without converting them. Continue?`))return go('set');S.set.cur=nc;S.fx={base:'',at:0,api:{},manual:{}};changed=true}
-  S.set.curChosen=true;
+async function saveSet(){const nc=$('sCur').value,oc=S.set.cur;let changed=false;
+  /* "your own rate" boxes are read first: they are relative to the current wallet currency */
   document.querySelectorAll('[data-fx]').forEach(e=>{const v=num(e.value);if(v>0)S.fx.manual[e.dataset.fx]=v;else delete S.fx.manual[e.dataset.fx]});
+  if(nc!==oc){
+    let r=null;/* r = wallet units per 1 new currency, so every amount is divided by r */
+    if(S.txns.length){
+      while(fxBusy)await sleep(200);
+      if(rateTo(nc)==null)await ensureRates(true);
+      r=rateTo(nc);
+      if(!(r>0)){alert(`No exchange rate from ${oc} to ${nc} yet. Check your connection, or type your own rate for ${nc} in the table and save again.`);return go('set')}
+      const before=balance();
+      if(!confirm(`Convert your wallet from ${oc} to ${nc} at 1 ${nc} = ${r.toFixed(4)} ${oc}?\n\nBalance: ${money(before,oc)} becomes ${money(before/r,nc)}. All past transactions are converted the same way.`))return go('set');
+      const q=n=>Math.round(n*1e6)/1e6;
+      S.txns.forEach(t=>{t.amount=q(t.amount/r);t.fee=q((+t.fee||0)/r);if(+t.rate>0)t.rate=t.rate/r});
+      S.set.curLog=(S.set.curLog||[]).concat({at:Date.now(),from:oc,to:nc,rate:r})}
+    S.set.cur=nc;S.fx={base:'',at:0,api:{},manual:{}};changed=true}
+  S.set.curChosen=true;
 document.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;S.set[k]=e.type==='number'?+e.value||0:e.value.trim()});
   S.set.booksBank=$('sBooksBank').value;const sel=booksBanks().find(b=>bankLabel(b)===S.set.booksBank);if(sel){S.set.bank=sel.name;S.set.acctNo=sel.accountNumber||S.set.acctNo}
 save();if(changed)await ensureRates(true);go('set');alert('Saved')}
