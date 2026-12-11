@@ -242,6 +242,8 @@
     var r = await req('company_state?select=key,value&company_id=eq.' + enc(ctx.companyId) + '&key=in.(banks,suppliers)');
     if (!r.ok) return null;
     take(await r.json());
+    /* the company's base currency (orgInfo is read apart; it is optional) */
+    try { var r3 = await req('company_state?select=key,value&company_id=eq.' + enc(ctx.companyId) + '&key=eq.orgInfo'); if (r3.ok) { var rows3 = await r3.json(); if (rows3[0]) { var o = rows3[0].value; for (var n = 0; typeof o === 'string' && n < 3; n++) { try { o = JSON.parse(o); } catch (e) { o = null; } } if (o && typeof o === 'object') out.base = String(o.baseCurrency || '').toUpperCase(); } } } catch (e) {}
     /* expenses and tax payments are read apart so a big list can never block banks and vendors */
     try { var r2 = await req('company_state?select=key,value&company_id=eq.' + enc(ctx.companyId) + '&key=in.(operationalCosts,taxPayments)'); if (r2.ok) take(await r2.json()); } catch (e) {}
     return out;
