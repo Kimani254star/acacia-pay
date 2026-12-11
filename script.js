@@ -6,12 +6,19 @@ AcaciaCloud.init({app:'pay',dataKey:c=>'acx_pay_local_'+c});
 let S=null,page='dash';
 const U=()=>{try{return JSON.parse(localStorage.getItem(SESSION_KEY)||'null')}catch{return null}};
 const dkey=()=>'acx_pay_local_'+U().companyId;
-const blank=()=>({clients:[],txns:[],set:{feePct:0,feeFlat:0,endpoint:'',acctName:U().companyName||'',bank:'Equity Bank',acctNo:'',branch:'',booksBank:''},books:{banks:[],at:0}});
+const blank=()=>({clients:[],txns:[],set:{feePct:0,feeFlat:35,feeV:2,endpoint:'',acctName:U().companyName||'',bank:'Equity Bank',acctNo:'',branch:'',booksBank:''},books:{banks:[],exp:[],tax:[],at:0}});
 const save=()=>localStorage.setItem(dkey(),JSON.stringify(S));
-function load(){try{S=JSON.parse(localStorage.getItem(dkey())||'null')}catch{S=null}if(!S){S=blank();save()}S.set=Object.assign(blank().set,S.set);S.clients=S.clients||[];S.txns=S.txns||[];S.books=Object.assign({banks:[],at:0},S.books)}
+function load(){try{S=JSON.parse(localStorage.getItem(dkey())||'null')}catch{S=null}if(!S){S=blank();save()}S.set=Object.assign(blank().set,S.set);if(S.set.feeV!==2){S.set.feePct=0;S.set.feeFlat=35;S.set.feeV=2}S.clients=S.clients||[];S.txns=S.txns||[];S.books=Object.assign({banks:[],exp:[],tax:[],at:0},S.books)}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'KES '+(+n||0).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2});
 const uid=p=>p+Date.now().toString(36).toUpperCase()+Math.floor(Math.random()*99);
+const num=v=>parseFloat(String(v??'').replace(/,/g,''))||0;
+const fmtAmt=v=>{const n=num(v);return n?n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):''};
+document.addEventListener('input',e=>{const el=e.target;if(!el.classList||!el.classList.contains('amt'))return;
+  let v=el.value.replace(/[^\d.]/g,'');const dot=v.indexOf('.');if(dot>-1)v=v.slice(0,dot+1)+v.slice(dot+1).replace(/\./g,'').slice(0,2);
+  const [i,d]=v.split('.');const g=(i||'').replace(/^0+(?=\d)/,'').replace(/\B(?=(\d{3})+(?!\d))/g,',');const out=d!==undefined?g+'.'+d:g;
+  const pos=el.value.length-(el.selectionStart??el.value.length);el.value=out;const np=Math.max(0,out.length-pos);try{el.setSelectionRange(np,np)}catch{}});
+document.addEventListener('focusout',e=>{const el=e.target;if(el.classList&&el.classList.contains('amt')&&el.value)el.value=fmtAmt(el.value)});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const BANKS=['Equity Bank','KCB Bank','Co-operative Bank','Absa Bank Kenya','NCBA Bank','Standard Chartered','I&M Bank','DTB Kenya','Stanbic Bank','Family Bank','Other bank'];
 const METHODS=['M-Pesa','Bank account','Card'];
@@ -31,7 +38,7 @@ function readFields(mode,p){const v=k=>($(p+k)?.value||'').trim();let pd={mode};
   return pd}
 const pdOf=c=>c.pd&&c.pd.mode===modeOf(c.method)?c.pd:(modeOf(c.method)==='M-Pesa'&&c.detail?{mode:'M-Pesa',Phone:phone254(c.detail)||c.detail}:{});
 const hasPd=c=>{return !!(c.pd&&c.pd.sum)||(modeOf(c.method)==='M-Pesa'&&!!phone254(c.detail))};
-const PAGES=[['dash','Dashboard'],['topup','Top up from bank'],['pay','Pay a vendor'],['clients','Clients & vendors'],['txns','Transactions'],['set','Settings']];
+const PAGES=[['dash','Dashboard'],['topup','Top up from bank'],['pay','Pay a vendor'],['due','Expenses & tax'],['clients','Vendors & payees'],['txns','Transactions'],['set','Settings']];
 
 const balance=()=>S.txns.reduce((b,t)=>t.status==='failed'?b:b+(t.type==='topup'?(t.status==='completed'?t.amount:0):-(t.amount+t.fee)),0);
 const pending=()=>S.txns.filter(t=>t.type==='topup'&&t.status==='pending').reduce((a,t)=>a+t.amount,0);
@@ -60,6 +67,10 @@ function boot(){const u=U();
   $('auth').classList.add('hidden');$('app').classList.remove('hidden');$('coName').textContent=u.companyName+' · '+u.email;$('view').innerHTML='<p class="mut">Loading your workspace…</p>';
   AcaciaCloud.start({companyId:u.companyId,email:u.email,role:'admin'}).then(r=>{if(String(r).indexOf('blocked:')===0){alert(String(r).slice(8));return signOut()}}).catch(()=>{}).then(()=>{load();go(page);syncBooks().then(()=>go(page))})}
 /* ---- Books sync: bank accounts + vendors come from the same company's Books data ---- */
+const paidRefs=()=>new Set(S.txns.filter(t=>t.booksRef&&t.status!=='failed').map(t=>t.booksRef));
+const due=(kind)=>{const p=paidRefs();return [].concat(kind==='tax'?[]:(S.books.exp||[]).map(x=>Object.assign({kind:'expense'},x)),kind==='expense'?[]:(S.books.tax||[]).map(x=>Object.assign({kind:'tax'},x))).filter(x=>!p.has(x.kind+':'+x.id))};
+const kindOf=c=>c.kind||'vendor';
+const KINDS={vendor:'Vendor',expense:'Expense',tax:'Tax'};
 const sysBank=b=>b.system||/^(undeposited funds|petty cash)$/i.test(b.name||'')||String(b.accountNumber||'').toUpperCase()==='SYSTEM';
 const bankLabel=b=>(b.name||'Bank')+(b.accountNumber?' · '+b.accountNumber:'');
 const booksBanks=()=>(S.books.banks||[]).filter(b=>!sysBank(b));
@@ -74,12 +85,23 @@ async function syncBooks(){let r;
   if(r.has.suppliers){const seen=new Set();
     r.suppliers.forEach(v=>{if(!v||!v.name)return;const bid=v.id||('n:'+v.name.toLowerCase());seen.add(bid);
       let c=S.clients.find(x=>x.src==='books'&&x.booksId===bid)||S.clients.find(x=>!x.src&&x.name.toLowerCase()===v.name.toLowerCase());
-      if(c){if(c.name!==v.name||(!c.edited&&v.phone&&c.detail!==v.phone))upd++;c.src='books';c.booksId=bid;c.name=v.name;c.email=v.primaryEmail||c.email||'';if(!c.edited&&v.phone)c.detail=v.phone}
-      else{S.clients.push({id:uid('C'),name:v.name,method:'M-Pesa',detail:v.phone||'',email:v.primaryEmail||'',src:'books',booksId:bid});added++}});
+      if(c){if(c.name!==v.name||(!c.edited&&v.phone&&c.detail!==v.phone))upd++;c.src='books';c.kind='vendor';c.booksId=bid;c.name=v.name;c.email=v.primaryEmail||c.email||'';if(!c.edited&&v.phone)c.detail=v.phone}
+      else{S.clients.push({id:uid('C'),name:v.name,method:'M-Pesa',detail:v.phone||'',email:v.primaryEmail||'',src:'books',kind:'vendor',booksId:bid});added++}});
     const used=new Set(S.txns.map(t=>t.clientId));
     S.clients=S.clients.filter(c=>{if(c.src==='books'&&!seen.has(c.booksId)&&!used.has(c.id)){gone++;return false}return true})}
+  /* expenses and tax payments recorded in Books become payees (same as vendors) and "due" items */
+  if(r.has.operationalCosts||r.has.taxPayments){const seenP=new Set();
+    const ensure=(kind,name,key)=>{if(!name)return;seenP.add(key);let c=S.clients.find(x=>x.src==='books'&&x.booksId===key);
+      if(!c){c=S.clients.find(x=>!x.src&&x.kind===kind&&x.name.toLowerCase()===name.toLowerCase());if(c){c.src='books';c.booksId=key}}
+      if(c){c.name=name;c.kind=kind}else{S.clients.push({id:uid('C'),name,kind,method:'M-Pesa',detail:'',src:'books',booksId:key})}};
+    if(r.has.operationalCosts){S.books.exp=r.operationalCosts.filter(x=>x&&(+x.amount||0)>0).map(x=>{const payee=String(x.vendor||x.category||'Expenses').trim();return{id:String(x.id),date:x.date||'',desc:x.description||x.category||'Expense',payee,amount:+x.amount||0}});
+      S.books.exp.forEach(x=>ensure('expense',x.payee,'exp:'+x.payee.toLowerCase()))}
+    if(r.has.taxPayments){S.books.tax=r.taxPayments.filter(x=>x&&(+x.amount||0)>0).map(x=>({id:String(x.id),date:x.date||'',desc:x.reference||x.type||'Tax',payee:'KRA – '+(x.type||'Tax'),amount:+x.amount||0}));
+      S.books.tax.forEach(x=>ensure('tax',x.payee,'tax:'+x.payee.toLowerCase()))}
+    const used2=new Set(S.txns.map(t=>t.clientId));
+    S.clients=S.clients.filter(c=>{if(c.src==='books'&&(c.kind==='expense'||c.kind==='tax')&&!seenP.has(c.booksId)&&!used2.has(c.id)){gone++;return false}return true})}
   S.books.at=Date.now();save();
-  syncMsg=(r.has.banks||r.has.suppliers)?`Synced from Books at ${new Date().toLocaleTimeString('en-KE',{timeStyle:'short'})}: ${booksBanks().length} bank account(s), ${S.clients.filter(c=>c.src==='books').length} vendor(s)`+(added||upd||gone?` (${added} new, ${upd} updated, ${gone} removed)`:''):'Books has no bank accounts or suppliers saved yet.';
+  syncMsg=(r.has.banks||r.has.suppliers)?`Synced from Books at ${new Date().toLocaleTimeString('en-KE',{timeStyle:'short'})}: ${booksBanks().length} bank account(s), ${S.clients.filter(c=>c.src==='books'&&(c.kind||'vendor')==='vendor').length} vendor(s), ${due().length} expense/tax item(s) to pay`+(added||upd||gone?` (${added} new, ${upd} updated, ${gone} removed)`:''):'Books has no bank accounts or suppliers saved yet.';
   return true}
 async function doSync(){syncMsg='Syncing…';go(page);await syncBooks();go(page)}
 const syncBar=()=>`<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span>${esc(syncMsg||(S.books.at?'Last synced from Books '+fmtD(S.books.at):'Not synced from Books yet'))}</span><button class="btn s g" onclick="doSync()">Sync from Books</button></div>`;
@@ -98,19 +120,29 @@ dash(){const done=S.txns.filter(t=>t.status==='completed'),inn=done.filter(t=>t.
  return`<h2>Welcome, ${esc(U().name||'')}</h2><div class="grid"><div class="card kpi d"><small>Wallet balance</small><b>${money(balance())}</b></div><div class="card kpi"><small>Topped up</small><b>${money(inn)}</b></div><div class="card kpi"><small>Paid to vendors</small><b>${money(out)}</b></div><div class="card kpi"><small>Awaiting bank transfer</small><b>${money(pending())}</b></div></div>
  <div class="row"><button class="btn g" onclick="go('topup')">Top up from bank</button><button class="btn" onclick="go('pay')">Pay a vendor</button></div>
  <div class="card"><b>Recent activity</b>${txTable(S.txns.slice().reverse().slice(0,8))}</div>`+(gateway.configured()?'':'<p class="mut">No payment provider connected: payments wait as "processing" until you send them and click Mark paid. Connect a server endpoint in Settings to send them automatically.</p>')},
-topup(){const s=S.set;return`<h2>Top up from your bank</h2>${syncBar()}<div class="grid"><div class="card"><label>Your bank<select id="tBank" onchange="tb()">${booksBanks().map(b=>`<option>${esc(bankLabel(b))}</option>`).join('')}${BANKS.map(b=>`<option>${b}</option>`).join('')}</select></label><p class="mut" id="tBal"></p><label>Amount (KES)<input id="tAmt" type="number" min="1"></label><button class="btn g" onclick="newTop()">Get transfer details</button></div>
+topup(){const s=S.set;return`<h2>Top up from your bank</h2>${syncBar()}<div class="grid"><div class="card"><label>Your bank<select id="tBank" onchange="tb()">${booksBanks().map(b=>`<option>${esc(bankLabel(b))}</option>`).join('')}<option value="__m">Add a bank manually…</option></select></label><input id="tBankM" class="hidden" placeholder="Bank name (and account no.)"><p class="mut" id="tBal"></p><label>Amount (KES)<input id="tAmt" class="amt" inputmode="decimal" placeholder="0.00"></label><button class="btn g" onclick="newTop()">Get transfer details</button></div>
  <div class="card"><b>Transfer to this account</b><p>${esc(s.acctName)}<br>${esc(s.bank)} · ${esc(s.acctNo||'(set collection account in Settings)')}<br>${esc(s.branch)}</p><p class="mut">Use the reference shown after you click. When your bank confirms, the funds are credited to the wallet.</p></div></div><div class="card"><b>Top-ups</b>${txTable(S.txns.filter(t=>t.type==='topup').reverse(),1)}</div>`},
-pay(){if(!S.clients.length)return`<h2>Pay a vendor</h2><div class="card"><p>No vendors yet. Vendors in Books appear after a sync, or add one.</p><button class="btn" onclick="go('clients')">Vendors</button></div>`;
- return`<h2>Pay a vendor</h2><div class="grid"><div class="card"><label>Vendor<select id="pC" onchange="pm(1)">${S.clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label><label>Amount (KES)<input id="pA" type="number" min="1" oninput="pf()"></label><label>Mode of payment<select id="pM" onchange="pm()">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label><div id="pF"></div><label>Reference / invoice<input id="pR"></label><label class="row" style="font-weight:500"><input id="pS" type="checkbox" checked style="width:auto;flex:0"> Remember these details for this vendor</label><p id="pFee" class="mut"></p><button class="btn g" id="pBtn" onclick="askPay()">Pay</button></div><div class="card kpi d"><small>Wallet balance (available)</small><b>${money(balance())}</b></div></div>`},
-clients(){return`<h2>Clients & vendors</h2>${syncBar()}<div class="card"><div class="row"><button class="btn" style="flex:0;white-space:nowrap" onclick="editClient('')">+ Add vendor</button></div>
- ${S.clients.length?`<table><tr><th>Name</th><th>Mode</th><th>Details</th><th></th></tr>${S.clients.map(c=>`<tr><td>${esc(c.name)}${c.src==='books'?' <span class="pill completed">Books vendor</span>':''}</td><td>${esc(modeOf(c.method))}</td><td>${hasPd(c)?esc((c.pd&&c.pd.sum)||c.detail):'<span class="err">Add payment details</span>'}</td><td><button class="btn s o" onclick="editClient('${c.id}')">Edit</button> ${c.src==='books'?'':`<button class="btn s o" onclick="delClient('${c.id}')">Remove</button>`}</td></tr>`).join('')}</table>`:'<p class="mut">No vendors yet. Vendors you add in Books appear here automatically.</p>'}</div>`},
+due(){const rows=due().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ return`<h2>Expenses & tax</h2>${syncBar()}<div class="note">Expenses and tax payments recorded in Books appear here. Pay them from your wallet; once paid they leave this list.</div><div class="card">${rows.length?`<table><tr><th>Date</th><th>Type</th><th>Payee</th><th>Description</th><th class="r">Amount</th><th></th></tr>${rows.map(x=>`<tr><td>${esc(x.date)}</td><td>${KINDS[x.kind]}</td><td>${esc(x.payee)}</td><td>${esc(x.desc)}</td><td class="r">${money(x.amount)}</td><td><button class="btn s g" onclick="payItem('${x.kind}','${esc(x.id)}')">Pay</button></td></tr>`).join('')}</table>`:'<p class="mut">Nothing waiting. Record an expense or a tax payment in Books and sync.</p>'}</div>`},
+pay(){if(!S.clients.length)return`<h2>Pay</h2><div class="card"><p>No payees yet. Vendors, expenses and tax recorded in Books appear after a sync, or add one.</p><button class="btn" onclick="go('clients')">Payees</button></div>`;
+ return`<h2>Pay</h2><div class="grid"><div class="card"><label>Pay a<select id="pK" onchange="pk()">${Object.keys(KINDS).map(k=>`<option value="${k}">${KINDS[k]}</option>`).join('')}</select></label><label>Payee<select id="pC" onchange="pm(1);pi()"></select></label><label id="pIw" class="hidden">Books item<select id="pI" onchange="pit()"></select></label><label>Amount (KES)<input id="pA" class="amt" inputmode="decimal" placeholder="0.00" oninput="pf()"></label><label>Mode of payment<select id="pM" onchange="pm()">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label><div id="pF"></div><label>Reference / invoice<input id="pR"></label><label class="row" style="font-weight:500"><input id="pS" type="checkbox" checked style="width:auto;flex:0"> Remember these details for this payee</label><p id="pFee" class="mut"></p><button class="btn g" id="pBtn" onclick="askPay()">Pay</button></div><div class="card kpi d"><small>Wallet balance (available)</small><b>${money(balance())}</b></div></div>`},
+clients(){return`<h2>Vendors & payees</h2>${syncBar()}<div class="card"><div class="row"><button class="btn" style="flex:0;white-space:nowrap" onclick="editClient('')">+ Add vendor</button></div>
+ ${S.clients.length?`<table><tr><th>Name</th><th>Type</th><th>Mode</th><th>Details</th><th></th></tr>${S.clients.map(c=>`<tr><td>${esc(c.name)}${c.src==='books'?' <span class="pill completed">Books</span>':''}</td><td>${KINDS[kindOf(c)]}</td><td>${esc(modeOf(c.method))}</td><td>${hasPd(c)?esc((c.pd&&c.pd.sum)||c.detail):'<span class="err">Add payment details</span>'}</td><td><button class="btn s o" onclick="editClient('${c.id}')">Edit</button> ${c.src==='books'?'':`<button class="btn s o" onclick="delClient('${c.id}')">Remove</button>`}</td></tr>`).join('')}</table>`:'<p class="mut">Nothing yet. Vendors, expenses and tax payments from Books appear here automatically.</p>'}</div>`},
 txns(){return`<h2>Transactions</h2><div class="row"><button class="btn o" style="flex:0" onclick="csv()">Export CSV</button></div><div class="card">${txTable(S.txns.slice().reverse(),1)}</div>`},
 set(){const s=S.set;const f=(k,l,t='text')=>`<label>${l}<input data-k="${k}" type="${t}" value="${esc(s[k])}"></label>`;
  return`<h2>Settings</h2><div class="note">To send payments automatically, point Server endpoint at your own backend that talks to your provider (Pesapal, M-Pesa Daraja or your bank). It receives the payment as JSON and must reply {"ok":true}. Keep provider keys on that server. Without an endpoint, payments stay "processing" until you mark them paid.</div><div class="grid"><div class="card"><b>Gateway</b>${f('endpoint','Server endpoint URL','url')}${f('feePct','Fee %','number')}${f('feeFlat','Flat fee (KES)','number')}</div><div class="card"><b>Collection account (where you send bank transfers)</b><label>Use a bank account from Books<select id="sBooksBank"><option value="">Enter manually</option>${booksBanks().map(b=>`<option ${bankLabel(b)===s.booksBank?'selected':''}>${esc(bankLabel(b))}</option>`).join('')}</select></label>${f('acctName','Account name')}${f('bank','Bank')}${f('acctNo','Account number')}${f('branch','Branch')}</div></div><button class="btn" onclick="saveSet()">Save settings</button><div data-acacia-appearance style="margin-top:22px"></div>`}};
-const AFTER={pay:()=>{pm?.();pf?.()},topup:()=>tb?.()};
-function tb(){const el=$('tBal'),sel=$('tBank');if(!el||!sel)return;const b=booksBanks().find(x=>bankLabel(x)===sel.value);el.innerHTML=b?`Bank balance in Books: <b>${money(b.balance)}</b>`:'Pick one of your Books bank accounts to see its balance.'}
+const AFTER={pay:()=>{const pr=window._preset;window._preset=null;if(pr)$('pK').value=pr.kind;pk(pr);},topup:()=>tb?.()};
+function pk(pr){const k=$('pK').value,list=S.clients.filter(c=>kindOf(c)===k);$('pC').innerHTML=list.length?list.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''):'<option value="">(none yet)</option>';
+  if(pr){const c=S.clients.find(x=>x.booksId&&x.name===pr.payee&&kindOf(x)===k);if(c)$('pC').value=c.id}
+  pm(1);pi(pr)}
+function pi(pr){const c=S.clients.find(x=>x.id===$('pC').value),k=$('pK').value,w=$('pIw');if(!w)return;const items=k==='vendor'||!c?[]:due(k).filter(x=>x.payee===c.name);
+  w.classList.toggle('hidden',!items.length);$('pI').innerHTML='<option value="">— enter amount manually —</option>'+items.map(x=>`<option value="${esc(x.id)}">${esc(x.date)} · ${esc(x.desc)} · ${money(x.amount)}</option>`).join('');
+  if(pr){$('pI').value=pr.id;pit()}else pf()}
+function pit(){const k=$('pK').value,id=$('pI').value,x=due(k).find(y=>y.id===id);if(x){$('pA').value=fmtAmt(x.amount);$('pR').value=x.desc}pf()}
+function payItem(kind,id){const x=due(kind).find(y=>y.id===id);if(!x)return;window._preset={kind,id,payee:x.payee};go('pay')}
+function tb(){const el=$('tBal'),sel=$('tBank');if(!el||!sel)return;$('tBankM').classList.toggle('hidden',sel.value!=='__m');if(sel.value==='__m'){el.innerHTML='Type the bank you are sending from.';return}const b=booksBanks().find(x=>bankLabel(x)===sel.value);el.innerHTML=b?`Bank balance in Books: <b>${money(b.balance)}</b>`:'Pick one of your Books bank accounts to see its balance.'}
 
-function pf(){const a=+($('pA')?.value||0);if($('pFee'))$('pFee').textContent=a?`Fee ${money(fee(a))} · total ${money(a+fee(a))}`:''}
+function pf(){const a=num($('pA')?.value);if($('pFee'))$('pFee').textContent=`Transaction fee ${money(fee(a))}`+(a?` · total ${money(a+fee(a))}`:'')}
 function saveSet(){document.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;S.set[k]=e.type==='number'?+e.value||0:e.value.trim()});
   S.set.booksBank=$('sBooksBank').value;const sel=booksBanks().find(b=>bankLabel(b)===S.set.booksBank);if(sel){S.set.bank=sel.name;S.set.acctNo=sel.accountNumber||S.set.acctNo}
 save();go('set');alert('Saved')}
@@ -120,22 +152,22 @@ function saveClient(id){let c=S.clients.find(x=>x.id===id),pd;const mode=$('eM')
   const n=$('eN')?.value.trim();if(!c){if(!n)return alert('Enter the vendor name.');c={id:uid('C'),name:n};S.clients.push(c)}else if(n)c.name=n;
   c.method=mode;c.pd=pd;c.detail=pd.sum;c.edited=true;save();closeM();go('clients')}
 function delClient(id){if(confirm('Remove this client?')){S.clients=S.clients.filter(c=>c.id!==id);save();go('clients')}}
-function newTop(){const a=+$('tAmt').value;if(!(a>0))return alert('Enter an amount.');const bk=booksBanks().find(x=>bankLabel(x)===$('tBank').value);if(bk&&a>bk.balance&&!confirm(`Books shows ${money(bk.balance)} in ${bk.name}. Top up ${money(a)} anyway?`))return;const t={id:uid('ACP-'),type:'topup',status:'pending',amount:a,fee:0,bank:$('tBank').value,date:Date.now()};S.txns.push(t);save();go('topup');
+function newTop(){const a=num($('tAmt').value);if(!(a>0))return alert('Enter an amount.');const manual=$('tBank').value==='__m',bname=manual?$('tBankM').value.trim():$('tBank').value;if(!bname)return alert('Enter the bank name.');const bk=manual?null:booksBanks().find(x=>bankLabel(x)===bname);if(bk&&a>bk.balance&&!confirm(`Books shows ${money(bk.balance)} in ${bk.name}. Top up ${money(a)} anyway?`))return;const t={id:uid('ACP-'),type:'topup',status:'pending',amount:a,fee:0,bank:bname,date:Date.now()};S.txns.push(t);save();go('topup');
   modal(`<h2>Send ${money(a)}</h2><p>Transfer from <b>${esc(t.bank)}</b> to:<br><b>${esc(S.set.acctName)}</b><br>${esc(S.set.bank)} ${esc(S.set.acctNo)}</p><p>Reference: <b>${t.id}</b></p><p class="mut">Funds show in your wallet once the transfer is confirmed.</p><button class="btn" onclick="closeM()">Done</button>`)}
 function confirmTop(id){if(!confirm('Mark this transfer as received in the collection account?'))return;S.txns.find(t=>t.id===id).status='completed';save();go(page)}
-function pm(fromVendor){const c=S.clients.find(x=>x.id===$('pC')?.value);if(!c||!$('pM'))return;if(fromVendor||!$('pM').dataset.init){$('pM').value=modeOf(c.method);$('pM').dataset.init=1}
+function pm(fromVendor){const c=S.clients.find(x=>x.id===$('pC')?.value);if(!c||!$('pM')){if($('pF'))$('pF').innerHTML='';return}if(fromVendor||!$('pM').dataset.init){$('pM').value=modeOf(c.method);$('pM').dataset.init=1}
   const mode=$('pM').value;$('pF').innerHTML=payFields(mode,mode===modeOf(c.method)?pdOf(c):{},'p')}
-function askPay(){const a=+$('pA').value,c=S.clients.find(x=>x.id===$('pC').value),mode=$('pM').value;let pd;if(!(a>0))return alert('Enter an amount.');
+function askPay(){const a=num($('pA').value),c=S.clients.find(x=>x.id===$('pC').value),mode=$('pM').value;let pd;if(!(a>0))return alert('Enter an amount.');
   try{pd=readFields(mode,'p')}catch(e){return alert(e.message)}
   if(a+fee(a)>balance())return alert('Insufficient wallet balance. Top up from your bank first.');
-  window._pay={a,cid:c.id,pd,ref:$('pR').value.trim(),keep:$('pS').checked};
+  window._pay={a,cid:c.id,pd,ref:$('pR').value.trim(),keep:$('pS').checked,item:$('pI')?.value?$('pK').value+':'+$('pI').value:''};
   modal(`<h2>Confirm payment</h2><p>Pay <b>${money(a)}</b> to <b>${esc(c.name)}</b><br><small>${esc(mode)} · ${esc(pd.sum)}${pd.AccName?' · '+esc(pd.AccName):''}</small><br>Fee ${money(fee(a))} · total ${money(a+fee(a))}</p><label>Confirm with your Acacia password<input id="mPin" type="password"></label><div class="row"><button class="btn o" onclick="closeM()">Cancel</button><button class="btn g" onclick="doPay(this)">Pay now</button></div>`)}
-async function doPay(btn){const pw=$('mPin').value,{a,cid,pd,ref,keep}=window._pay||{};if(!pw)return alert('Enter your password.');btn.disabled=true;btn.textContent='Checking…';const u=U();
+async function doPay(btn){const pw=$('mPin').value,{a,cid,pd,ref,keep,item}=window._pay||{};if(!pw)return alert('Enter your password.');btn.disabled=true;btn.textContent='Checking…';const u=U();
   let ok=null;try{ok=await AcaciaCloud.signIn(u.email,pw,u.companyName)}catch(e){}
   if(!ok){btn.disabled=false;btn.textContent='Pay now';return alert('Wrong password.')}
   if(a+fee(a)>balance()){closeM();return alert('Insufficient balance.')}
   const c=S.clients.find(x=>x.id===cid);if(keep){c.method=pd.mode;c.pd=pd;c.detail=pd.sum;c.edited=true}
-  const t={id:uid('PAY-'),type:'payment',status:'processing',amount:a,fee:fee(a),clientId:cid,name:c.name,method:pd.mode,detail:pd.sum,pd,ref,by:u.email,date:Date.now()};S.txns.push(t);save();
+  const t={id:uid('PAY-'),type:'payment',status:'processing',amount:a,fee:fee(a),clientId:cid,name:c.name,kind:kindOf(c),booksRef:item||'',method:pd.mode,detail:pd.sum,pd,ref,by:u.email,date:Date.now()};S.txns.push(t);save();
   if(gateway.configured()){btn.textContent='Sending…';try{await gateway.send(t);t.status='completed'}catch(e){t.status='failed';alert(e.message)}save()}
   closeM();go('txns')}
 function markPaid(id){if(!confirm('Confirm you have sent this payment to the client?'))return;S.txns.find(t=>t.id===id).status='completed';save();go(page)}

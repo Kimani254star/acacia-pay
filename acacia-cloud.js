@@ -230,14 +230,20 @@
      'has' says whether Books has saved that list yet, so an empty answer is never mistaken for "everything was deleted". */
   async function pullBooks() {
     if (!ctx || !isCloudId(ctx.companyId)) return null;
+    var keys = ['banks', 'suppliers', 'operationalCosts', 'taxPayments'], out = { has: {} };
+    keys.forEach(function (k) { out[k] = []; out.has[k] = false; });
+    function take(rows) {
+      rows.forEach(function (x) {
+        var v = x.value;
+        for (var n = 0; typeof v === 'string' && n < 3; n++) { try { v = JSON.parse(v); } catch (e) { v = null; } }
+        if (Array.isArray(v) && keys.indexOf(x.key) > -1) { out[x.key] = v; out.has[x.key] = true; }
+      });
+    }
     var r = await req('company_state?select=key,value&company_id=eq.' + enc(ctx.companyId) + '&key=in.(banks,suppliers)');
     if (!r.ok) return null;
-    var rows = await r.json(), out = { banks: [], suppliers: [], has: { banks: false, suppliers: false } };
-    rows.forEach(function (x) {
-      var v = x.value;
-      for (var n = 0; typeof v === 'string' && n < 3; n++) { try { v = JSON.parse(v); } catch (e) { v = null; } }
-      if (Array.isArray(v) && (x.key === 'banks' || x.key === 'suppliers')) { out[x.key] = v; out.has[x.key] = true; }
-    });
+    take(await r.json());
+    /* expenses and tax payments are read apart so a big list can never block banks and vendors */
+    try { var r2 = await req('company_state?select=key,value&company_id=eq.' + enc(ctx.companyId) + '&key=in.(operationalCosts,taxPayments)'); if (r2.ok) take(await r2.json()); } catch (e) {}
     return out;
   }
 
