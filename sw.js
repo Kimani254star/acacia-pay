@@ -1,6 +1,6 @@
 /* Acacia Inventory - works offline: the app files and the libraries it loads from CDNs are saved on first visit.
    Supabase (your data) is never cached here. Pages are fetched fresh when online and served from the saved copy when offline. */
-var V = 'acx-pay-v9';
+var V = 'acx-pay-v10';
 var LOCAL = ["./", "index.html", "style.css", "acacia-cloud.js", "script.js", "mpesa.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon-32.png", "acaciabooks-logo.png", "acacia-theme.js", "acacia-appearance.js"];
 var CDN = [];
 var CDN_HOSTS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'cdn.tailwindcss.com', 'cdn.quilljs.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'unpkg.com'];
