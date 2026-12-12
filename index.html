@@ -1441,15 +1441,15 @@
                         <p id="rpCount" class="font-mono-num text-xl font-extrabold text-[var(--text-primary)] mt-1">0</p>
                     </div>
                     <div class="bento-card p-4">
-                        <p class="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Money In (USD eq.)</p>
+                        <p class="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Money In (<span class="rp-ccy">USD</span>)</p>
                         <p id="rpIn" class="font-mono-num text-xl font-extrabold text-emerald-600 dark:text-[#d4ff47] mt-1">$0.00</p>
                     </div>
                     <div class="bento-card p-4">
-                        <p class="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Money Out (USD eq.)</p>
+                        <p class="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Money Out (<span class="rp-ccy">USD</span>)</p>
                         <p id="rpOut" class="font-mono-num text-xl font-extrabold text-rose-600 dark:text-[#f87171] mt-1">$0.00</p>
                     </div>
                     <div class="bento-card p-4">
-                        <p class="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Net (USD eq.)</p>
+                        <p class="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Net (<span class="rp-ccy">USD</span>)</p>
                         <p id="rpNet" class="font-mono-num text-xl font-extrabold text-[var(--text-primary)] mt-1">$0.00</p>
                     </div>
                 </div>
@@ -3745,11 +3745,16 @@
             totalOut = round2(totalOut);
             const net = round2(totalIn - totalOut);
 
+            // Everything on this page follows the currency picked in the sidebar (USD / EUR / KES)
+            const disp = appState.displayCurrency;
+            const inDisp = round2(fromUsd(totalIn, disp));
+            const outDisp = round2(fromUsd(totalOut, disp));
+            const netDisp = round2(inDisp - outDisp);
+            document.querySelectorAll('.rp-ccy').forEach(el => { el.textContent = disp; });
             document.getElementById('rpCount').textContent = String(rows.length);
-            document.getElementById('rpIn').textContent = formatMoney(totalIn, 'USD');
-            document.getElementById('rpOut').textContent = formatMoney(totalOut, 'USD');
-            const netEl = document.getElementById('rpNet');
-            netEl.textContent = (net < 0 ? '-' : '') + formatMoney(Math.abs(net), 'USD');
+            document.getElementById('rpIn').textContent = formatMoney(inDisp, disp);
+            document.getElementById('rpOut').textContent = formatMoney(outDisp, disp);
+            document.getElementById('rpNet').textContent = (netDisp < 0 ? '-' : '') + formatMoney(Math.abs(netDisp), disp);
 
             if (rows.length === 0) {
                 container.innerHTML = `
@@ -3777,9 +3782,11 @@
                 const negative = tx.type === 'SENT' || tx.type === 'WITHDRAW';
                 const sign = positive ? '+' : negative ? '-' : '';
                 const amtColor = positive ? 'text-emerald-600 dark:text-[#d4ff47]' : negative ? 'text-rose-600 dark:text-[#f87171]' : 'text-[var(--text-primary)]';
-                const amountText = tx.type === 'CONVERTED' && tx.convertedCurrency
+                const dispAmount = round2(fromUsd(Number(tx.usdEquivalent) || toUsd(tx.amount, tx.currency), disp));
+                const amountText = `${sign}${formatMoney(dispAmount, disp)}`;
+                const originalText = tx.type === 'CONVERTED' && tx.convertedCurrency
                     ? `${formatMoney(tx.amount, tx.currency)} → ${formatMoney(tx.convertedAmount, tx.convertedCurrency)}`
-                    : `${sign}${formatMoney(tx.amount, tx.currency)}`;
+                    : formatMoney(tx.amount, tx.currency);
                 const statusCls = tx.status === 'Pending'
                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30'
                     : 'bg-emerald-500/15 text-emerald-600 dark:text-[#4ade80] border-emerald-500/30';
@@ -3792,7 +3799,7 @@
                         <td class="${td} font-semibold text-[var(--text-primary)] min-w-[9rem]">${escapeHtml(tx.counterparty)}</td>
                         <td class="${td} text-[var(--text-secondary)] min-w-[11rem]">${escapeHtml(getReportMethodText(tx))}</td>
                         <td class="${td} font-mono-num font-extrabold whitespace-nowrap text-right ${amtColor}">${escapeHtml(amountText)}</td>
-                        <td class="${td} font-mono-num whitespace-nowrap text-right text-[var(--text-secondary)]">${escapeHtml(formatMoney(Number(tx.usdEquivalent) || 0, 'USD'))}</td>
+                        <td class="${td} font-mono-num whitespace-nowrap text-right text-[var(--text-secondary)]">${escapeHtml(originalText)}</td>
                         <td class="${td}"><span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusCls}">${escapeHtml(tx.status)}</span></td>
                         <td class="${td} text-[var(--text-muted)] min-w-[10rem]">${escapeHtml(tx.note || '')}</td>
                     </tr>`;
@@ -3807,8 +3814,8 @@
                             <th class="${th}">Type</th>
                             <th class="${th}">Counterparty</th>
                             <th class="${th}">Method / Details</th>
-                            <th class="${th} text-right">Amount</th>
-                            <th class="${th} text-right">USD Eq.</th>
+                            <th class="${th} text-right">Amount (${disp})</th>
+                            <th class="${th} text-right">Original</th>
                             <th class="${th}">Status</th>
                             <th class="${th}">Note</th>
                         </tr>
@@ -3828,7 +3835,7 @@
                 const str = String(v ?? '');
                 return /^[=+\-@\t\r]/.test(str) ? "'" + str : str;
             };
-            const headers = ['Reference', 'Timestamp', 'Type', 'Status', 'Counterparty', 'Method / Details', 'Card Phone', 'Card Email', 'Amount', 'Currency', 'Converted Amount', 'Converted Currency', 'USD Equivalent', 'Funding Source', 'Note'];
+            const headers = ['Reference', 'Timestamp', 'Type', 'Status', 'Counterparty', 'Method / Details', 'Card Phone', 'Card Email', 'Amount', 'Currency', 'Converted Amount', 'Converted Currency', 'USD Equivalent', `Amount (${appState.displayCurrency})`, 'Funding Source', 'Note'];
             const lines = [headers.join(',')];
             rows.forEach(tx => {
                 const d = tx.payoutDetails || {};
@@ -3838,7 +3845,9 @@
                     tx.payoutMethod === 'CARD' ? safe(d.phone) : '',
                     tx.payoutMethod === 'CARD' ? safe(d.email) : '',
                     tx.amount, tx.currency, tx.convertedAmount ?? '', tx.convertedCurrency ?? '',
-                    tx.usdEquivalent ?? '', safe(tx.fundingSource), safe(tx.note)
+                    tx.usdEquivalent ?? '',
+                    round2(fromUsd(Number(tx.usdEquivalent) || toUsd(tx.amount, tx.currency), appState.displayCurrency)),
+                    safe(tx.fundingSource), safe(tx.note)
                 ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`);
                 lines.push(cells.join(','));
             });
