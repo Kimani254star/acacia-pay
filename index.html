@@ -486,9 +486,9 @@
                         <i class="fa-solid fa-right-from-bracket text-xs"></i>
                     </button>
 
-                    <button type="button" onclick="openResetModal()" title="Reset All Data"
-                            class="p-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 transition shrink-0">
-                        <i class="fa-solid fa-rotate-left text-xs"></i>
+                    <button type="button" id="refreshBtn" onclick="refreshNow()" title="Refresh" aria-label="Refresh"
+                            class="p-2.5 rounded-xl sub-surface hover:border-[var(--border-hover)] text-[var(--text-secondary)] transition shrink-0">
+                        <i id="refreshIcon" class="fa-solid fa-arrows-rotate text-xs"></i>
                     </button>
                 </div>
             </div>
@@ -1557,6 +1557,11 @@
                 </div>
 
                 <div>
+                    <div id="secOldPinWrap" class="hidden mb-3">
+                        <label for="secOldPin" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Current PIN <span class="opacity-60 font-normal">(needed to change it)</span></label>
+                        <input id="secOldPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••"
+                               class="theme-input font-mono-num w-full rounded-xl px-3.5 py-2.5 text-base font-bold tracking-[0.5em] placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-sm">
+                    </div>
                     <label for="secPin" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                         4-Digit Security PIN <span class="opacity-60 font-normal">(leave blank to keep unchanged)</span>
                     </label>
@@ -1653,38 +1658,6 @@
         </div>
     </div>
 
-    <!-- ===================================================================== -->
-    <!-- MODAL 4: RESET ALL DATA CONFIRMATION MODAL                            -->
-    <!-- ===================================================================== -->
-    <div id="resetModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
-        <div class="bento-card max-w-sm w-full p-6 shadow-2xl space-y-4">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 border border-rose-500/30 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-triangle-exclamation"></i>
-                </div>
-                <div>
-                    <h3 class="text-sm font-bold text-[var(--text-primary)]">Reset All Wallet Data?</h3>
-                    <p class="text-xs text-[var(--text-muted)]">Wipes balances, ledger, linked methods, contacts &amp; PIN.</p>
-                </div>
-            </div>
-
-            <p class="text-xs text-[var(--text-secondary)] bg-rose-500/10 border border-rose-500/25 rounded-xl p-3">
-                This will reset <strong>USD</strong>, <strong>EUR</strong>, and <strong>KES</strong> balances to <span class="font-mono-num font-bold text-[var(--text-primary)]">0.00</span> and clear this company's wallet data on every device it syncs to.
-            </p>
-
-            <div class="flex items-center justify-end gap-2 pt-1">
-                <button type="button" onclick="closeResetModal()"
-                        class="px-4 py-2 rounded-xl sub-surface text-xs font-bold text-[var(--text-secondary)] transition">
-                    Keep Data
-                </button>
-                <button type="button" onclick="confirmResetAllData()"
-                        class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-extrabold text-white transition">
-                    Yes, Reset All
-                </button>
-            </div>
-        </div>
-    </div>
-
     <!-- Toast Notification Container -->
     <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 lg:left-auto lg:right-6 lg:translate-x-0 z-50 flex flex-col gap-2 w-[92vw] max-w-sm pointer-events-none"></div>
 
@@ -1693,17 +1666,16 @@
         // =====================================================================
         // CONSTANTS, THEME MANAGEMENT & FRESH ZERO-DATA STATE
         // =====================================================================
-        // Old single-device storage key (data is copied into the company's synced key on first login)
-        const LEGACY_STORAGE_KEY = 'acacia_pay_v1_blue';
         const THEME_KEY = 'acacia_pay_theme';
 
-        // Shared Acacia cloud (same Supabase project and accounts as Books).
-        // CLOUD_APP names this app's data slot in the acacia_app_data table: one JSON blob per company per app.
-        // 'paywallet' keeps it separate from the older Acacia Pay (payout) app, which uses 'pay'.
-        const CLOUD_APP = 'paywallet';
-        const SESSION_KEY = 'acacia_session';
-        const dataKeyFor = c => 'acx_paywallet_local_' + c;
-        AcaciaCloud.init({ app: CLOUD_APP, dataKey: dataKeyFor });
+        // SECURITY MODEL: this page never owns any money. Balances and transactions live on the server
+        // (Supabase database, reachable only through the "wallet-api" function after a login check).
+        // The page shows them and asks for actions; it cannot set a balance, credit a deposit or skip a check.
+        // AcaciaCloud is only used to create a brand-new Acacia account.
+        AcaciaCloud.init({ app: 'paywallet', dataKey: c => 'acx_unused_' + c });
+        const WALLET_API = AcaciaCloud.URL + '/functions/v1/wallet-api';
+        const SESSION_KEY = 'acx_wallet_session';
+        const TOKEN_KEY = 'acx_wallet_token';
 
         function getSession() {
             try {
@@ -1713,21 +1685,15 @@
                 return null;
             }
         }
+        const getToken = () => localStorage.getItem(TOKEN_KEY) || '';
 
-        function storageKey() {
-            const u = getSession();
-            return u ? dataKeyFor(u.companyId) : null;
-        }
-
-        // Exact FX Conversion Rates relative to USD:
-        // 1 USD = 1.00 USD | 1 EUR = 1.08 USD | 1 USD = 129.00 KES
-        // Fallback rates, replaced by live mid-market rates (open.er-api.com) as soon as they load
+        // Display rates only. The server holds the rates that are actually used to move money, and sends
+        // them to this page with every state refresh so the quotes you see match what will be applied.
         const FX_RATES_TO_USD = {
             USD: 1.00,
             EUR: 1.08,
             KES: 1 / 129.00
         };
-        const FX_CACHE_KEY = 'acx_wallet_fx';
         let fxUpdatedAt = null;
 
         function applyFxRates(eurPerUsd, kesPerUsd, at) {
@@ -1736,28 +1702,6 @@
             FX_RATES_TO_USD.KES = 1 / kesPerUsd;
             fxUpdatedAt = at;
             return true;
-        }
-
-        function loadCachedFxRates() {
-            try {
-                const c = JSON.parse(localStorage.getItem(FX_CACHE_KEY) || 'null');
-                if (c) applyFxRates(c.eur, c.kes, c.at);
-            } catch (_) {}
-        }
-
-        async function refreshLiveRates(force) {
-            if (!navigator.onLine) return;
-            if (!force && fxUpdatedAt && Date.now() - fxUpdatedAt < 6 * 3600 * 1000) return;
-            try {
-                const r = await fetch('https://open.er-api.com/v6/latest/USD');
-                const j = await r.json();
-                if (j.result !== 'success' || !j.rates) return;
-                const at = Date.now();
-                if (applyFxRates(j.rates.EUR, j.rates.KES, at)) {
-                    localStorage.setItem(FX_CACHE_KEY, JSON.stringify({ eur: j.rates.EUR, kes: j.rates.KES, at }));
-                    renderAllViews();
-                }
-            } catch (_) {}
         }
 
         const CURRENCY_META = {
@@ -1829,7 +1773,9 @@
                     name: '',
                     handle: ''
                 },
-                pin: null,
+                pinSet: false,
+                pinThresholdUsd: 100,
+                dailyLimitUsd: 5000,
                 frozenCardKeys: []
             };
         }
@@ -1843,53 +1789,166 @@
         let activeDeckIndex = 0;
 
         // =====================================================================
-        // STORAGE PERSISTENCE
+        // SERVER STATE (money) + PREFERENCES
         // =====================================================================
-        function saveState() {
-            const key = storageKey();
-            if (!key) return;
+        function apiError(code, message, data) {
+            const e = new Error(message || code);
+            e.code = code;
+            e.data = data || {};
+            return e;
+        }
+
+        async function api(action, body) {
+            const token = getToken();
+            let r;
             try {
-                localStorage.setItem(key, JSON.stringify(appState));
-            } catch (err) {
-                console.error('Failed to save Acacia Pay state:', err);
-                showToast('Unable to save changes to browser storage.', 'error');
+                r = await fetch(WALLET_API, {
+                    method: 'POST',
+                    headers: Object.assign({ 'Content-Type': 'application/json', apikey: AcaciaCloud.KEY }, token ? { Authorization: 'Bearer ' + token } : {}),
+                    body: JSON.stringify(Object.assign({ action }, body || {}))
+                });
+            } catch (_) {
+                throw apiError('offline', 'Cannot reach the wallet server. Check your internet connection.');
+            }
+            const j = await r.json().catch(() => ({}));
+            if (r.status === 401 && action !== 'login') {
+                sessionExpired();
+                throw apiError('unauthorized', 'Your session ended. Please log in again.');
+            }
+            if (!r.ok) throw apiError(j.error || 'error', j.message || ('Request failed (' + r.status + ')'), j);
+            return j;
+        }
+
+        function sessionExpired() {
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(SESSION_KEY);
+            showAuth('in');
+        }
+
+        function showApiError(e) {
+            if (!e || e.code === 'unauthorized') return;
+            showToast(e.message || 'Something went wrong.', e.code === 'offline' ? 'warning' : 'error');
+        }
+
+        // one request id per distinct action, reused while the answer is unknown (lost connection),
+        // so a retry can never pay twice
+        const idemMap = {};
+        function idemFor(k) {
+            if (!idemMap[k]) idemMap[k] = (crypto.randomUUID ? crypto.randomUUID() : (Date.now() + '-' + Math.random()).replace('.', ''));
+            return idemMap[k];
+        }
+        async function runAction(action, body, idemKey) {
+            const idem = idemFor(idemKey);
+            try {
+                const res = await api(action, Object.assign({ idem }, body));
+                delete idemMap[idemKey];
+                return res;
+            } catch (e) {
+                if (e.code !== 'offline') delete idemMap[idemKey];
+                throw e;
             }
         }
 
-        function loadState() {
-            const fresh = createFreshZeroState();
-            try {
-                const key = storageKey();
-                const raw = key ? localStorage.getItem(key) : null;
-                if (!raw) {
-                    appState = fresh;
-                    return;
-                }
-                const parsed = JSON.parse(raw);
-                appState = {
-                    displayCurrency: ['USD', 'EUR', 'KES'].includes(parsed.displayCurrency) ? parsed.displayCurrency : 'USD',
-                    activeView: ['dashboard', 'send-request', 'convert-fx', 'activity', 'wallet', 'reports'].includes(parsed.activeView)
-                        ? parsed.activeView
-                        : 'dashboard',
-                    balances: {
-                        USD: Number.isFinite(Number(parsed.balances?.USD)) ? round2(Number(parsed.balances.USD)) : 0.00,
-                        EUR: Number.isFinite(Number(parsed.balances?.EUR)) ? round2(Number(parsed.balances.EUR)) : 0.00,
-                        KES: Number.isFinite(Number(parsed.balances?.KES)) ? round2(Number(parsed.balances.KES)) : 0.00
-                    },
-                    transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-                    linkedMethods: Array.isArray(parsed.linkedMethods) ? parsed.linkedMethods : [],
-                    contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
-                    user: {
-                        name: typeof parsed.user?.name === 'string' ? parsed.user.name : '',
-                        handle: typeof parsed.user?.handle === 'string' ? parsed.user.handle : ''
-                    },
-                    pin: typeof parsed.pin === 'string' && /^(\d{4}|[a-f0-9]{64})$/.test(parsed.pin) ? parsed.pin : null,
-                    frozenCardKeys: Array.isArray(parsed.frozenCardKeys) ? parsed.frozenCardKeys : []
-                };
-            } catch (err) {
-                console.error('Failed to load state; starting fresh:', err);
-                appState = fresh;
+        // Preferences (contacts, linked methods, profile, display currency) sync through the server too.
+        // Balances and transactions are never sent from here.
+        let prefsTimer = 0;
+        function prefsPayload() {
+            return {
+                contacts: appState.contacts,
+                linkedMethods: appState.linkedMethods,
+                user: appState.user,
+                frozenCardKeys: appState.frozenCardKeys,
+                displayCurrency: appState.displayCurrency
+            };
+        }
+        function saveState() {
+            clearTimeout(prefsTimer);
+            prefsTimer = setTimeout(async () => {
+                if (!getToken() || !navigator.onLine) return;
+                try { await api('prefs', { prefs: prefsPayload() }); } catch (_) {}
+            }, 700);
+        }
+        function saveViewLocal() {
+            const u = getSession();
+            if (u) try { localStorage.setItem('acx_wallet_view_' + u.companyId, appState.activeView); } catch (_) {}
+        }
+
+        function mapServerTx(t) {
+            const x = Object.assign({}, t);
+            if (t.rail === 'MPESA_PUSH') x.mpesa = { kind: 'push' };
+            else if (t.rail === 'MPESA_B2C') x.mpesa = { kind: 'b2c' };
+            if (t.rail === 'MANUAL') x.manual = true;
+            return x;
+        }
+
+        function applyServerState(st, fromCache) {
+            const prefs = st.prefs || {};
+            const u = getSession();
+            const num = v => Number.isFinite(Number(v)) ? round2(Number(v)) : 0;
+            appState.balances = { USD: num(st.balances?.USD), EUR: num(st.balances?.EUR), KES: num(st.balances?.KES) };
+            appState.transactions = (st.transactions || []).map(mapServerTx);
+            appState.pinSet = !!st.pinSet;
+            appState.pinThresholdUsd = Number(st.pinThresholdUsd) || 100;
+            appState.dailyLimitUsd = Number(st.dailyLimitUsd) || 5000;
+            appState.contacts = Array.isArray(prefs.contacts) ? prefs.contacts : [];
+            appState.linkedMethods = Array.isArray(prefs.linkedMethods) ? prefs.linkedMethods : [];
+            appState.frozenCardKeys = Array.isArray(prefs.frozenCardKeys) ? prefs.frozenCardKeys : [];
+            appState.user = {
+                name: (prefs.user && prefs.user.name) || (u && u.name) || '',
+                handle: (prefs.user && prefs.user.handle) || ''
+            };
+            if (['USD', 'EUR', 'KES'].includes(prefs.displayCurrency)) appState.displayCurrency = prefs.displayCurrency;
+            if (st.rates && st.rates.EUR && st.rates.KES) {
+                applyFxRates(st.rates.EUR, st.rates.KES, st.rates.updatedAt ? Date.parse(st.rates.updatedAt) : null);
             }
+            if (!fromCache && u) {
+                try { localStorage.setItem('acx_wallet_cache_' + u.companyId, JSON.stringify(Object.assign({}, st, { savedAt: Date.now() }))); } catch (_) {}
+            }
+        }
+
+        // last known state, shown read-only when the server cannot be reached
+        function loadCachedState() {
+            const u = getSession();
+            try {
+                const c = JSON.parse(localStorage.getItem('acx_wallet_cache_' + u.companyId) || 'null');
+                if (!c) return false;
+                applyServerState(c, true);
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        let refreshBusy = false;
+        async function refreshState(announce) {
+            if (refreshBusy || !getToken()) return false;
+            refreshBusy = true;
+            let refreshed = false;
+            const before = {};
+            appState.transactions.forEach(t => { if (isOpenTx(t)) before[t.id] = t.status; });
+            try {
+                const st = await api('state');
+                applyServerState(st);
+                renderAllViews();
+                if (activeReceiptTxId) openReceiptModal(activeReceiptTxId);
+                refreshed = true;
+                if (announce) {
+                    appState.transactions.forEach(t => {
+                        if (!before[t.id] || isOpenTx(t)) return;
+                        const incoming = isIncomingType(t);
+                        if (t.status === 'Completed') {
+                            showToast(`${t.mpesa ? 'M-Pesa ' : ''}${incoming ? 'top-up received' : 'payment sent'}: ${formatMoney(t.amount, t.currency)} (${t.id}).`, 'success');
+                        } else if (t.status === 'Failed') {
+                            showToast(`${t.id} failed${t.failReason ? ': ' + t.failReason : ''}.${incoming ? '' : ' Your wallet was refunded.'}`, 'error');
+                        }
+                    });
+                }
+            } catch (e) {
+                if (e.code !== 'offline') showApiError(e);
+            } finally {
+                refreshBusy = false;
+            }
+            return refreshed;
         }
 
         // =====================================================================
@@ -2036,7 +2095,7 @@
             const validViews = ['dashboard', 'send-request', 'convert-fx', 'activity', 'wallet', 'reports'];
             const target = validViews.includes(viewId) ? viewId : 'dashboard';
             appState.activeView = target;
-            saveState();
+            saveViewLocal();
 
             validViews.forEach(v => {
                 const el = document.getElementById(`view-${v}`);
@@ -2109,7 +2168,7 @@
             const pinStatusText = document.getElementById('sidebarPinStatusText');
             const pinBtnLabel = document.getElementById('sidebarPinBtnLabel');
 
-            if (appState.pin) {
+            if (appState.pinSet) {
                 pinCard.className = 'rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 transition';
                 pinIconWrap.className = 'w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs shrink-0';
                 pinStatusText.className = 'text-[11px] font-semibold text-emerald-600 dark:text-emerald-400';
@@ -2786,9 +2845,6 @@
             const fundingSelect = document.getElementById('srFundingSource');
             const prevFunding = fundingSelect.value;
             let optionsHtml = `<option value="WALLET">Acacia Pay Wallet Balance</option>`;
-            appState.linkedMethods.forEach(m => {
-                optionsHtml += `<option value="METHOD:${escapeHtml(m.id)}">${escapeHtml(m.provider)} (${escapeHtml(m.type)} • ${escapeHtml(m.identifier)})</option>`;
-            });
             fundingSelect.innerHTML = optionsHtml;
             if (prevFunding && Array.from(fundingSelect.options).some(o => o.value === prevFunding)) {
                 fundingSelect.value = prevFunding;
@@ -2860,15 +2916,23 @@
             }
         }
 
-        function handleSendRequestSubmit(event) {
+        let sendBusy = false;
+        function setBusy(btnId, busy) {
+            const b = document.getElementById(btnId);
+            if (!b) return;
+            b.disabled = busy;
+            b.classList.toggle('opacity-60', busy);
+        }
+
+        async function handleSendRequestSubmit(event) {
             event.preventDefault();
             hideGlobalAlert();
+            if (sendBusy) return;
 
             const recipient = document.getElementById('srRecipient').value.trim();
             const saveContact = document.getElementById('srSaveContact').checked;
             const ccy = document.getElementById('srCurrency').value;
             const amount = round2(parseFloat(document.getElementById('srAmount').value));
-            const fundingSourceVal = document.getElementById('srFundingSource').value;
             const note = document.getElementById('srNote').value.trim();
 
             if (!recipient) {
@@ -2887,107 +2951,58 @@
                     showToast(payout.error, 'error');
                     return;
                 }
-            }
-
-            if (transferMode === 'send' && payout.method === 'MPESA') {
-                if (ccy !== 'KES') {
-                    showToast('M-Pesa sends are in Kenya shillings. Set the currency to KES.', 'error');
-                    return;
-                }
-                if (!Number.isInteger(amount)) {
-                    showToast('M-Pesa pays whole shillings only. Enter an amount like 500, not 500.50.', 'error');
-                    return;
-                }
-                if (!isSafaricom(phone254(payout.details.phone))) {
-                    showToast('Enter a Safaricom number, e.g. 0712345678.', 'error');
-                    return;
-                }
-                if (fundingSourceVal !== 'WALLET') {
-                    showToast('M-Pesa sends are paid from your wallet balance. Choose the wallet as the funding source.', 'error');
-                    return;
+                if (payout.method === 'MPESA') {
+                    if (ccy !== 'KES') { showToast('M-Pesa sends are in Kenya shillings. Set the currency to KES.', 'error'); return; }
+                    if (!Number.isInteger(amount)) { showToast('M-Pesa pays whole shillings only. Enter an amount like 500.', 'error'); return; }
+                    if (!isSafaricom(phone254(payout.details.phone))) { showToast('Enter a Safaricom number, e.g. 0712345678.', 'error'); return; }
                 }
             }
 
             if (saveContact && !appState.contacts.includes(recipient)) {
                 appState.contacts.unshift(recipient);
+                saveState();
             }
 
-            const usdEq = round2(toUsd(amount, ccy));
-
             if (transferMode === 'request') {
-                const tx = {
-                    id: generateTxId(),
-                    type: 'RECEIVED',
-                    subtype: 'REQUEST',
-                    status: 'Pending',
-                    counterparty: recipient,
-                    amount: amount,
-                    currency: ccy,
-                    usdEquivalent: usdEq,
-                    fundingSource: 'Payment Request',
-                    note: note || 'Payment request created',
-                    timestamp: new Date().toISOString()
-                };
-                appState.transactions.unshift(tx);
-                saveState();
-                resetSendRequestForm();
-                renderAllViews();
-                showToast(`Request for ${formatMoney(amount, ccy)} logged (${tx.id}).`, 'success');
+                sendBusy = true;
+                setBusy('srSubmitBtn', true);
+                try {
+                    const res = await runAction('request', { counterparty: recipient, currency: ccy, amount, note }, `req|${recipient}|${ccy}|${amount}|${note}`);
+                    resetSendRequestForm();
+                    await refreshState();
+                    showToast(`Request for ${formatMoney(amount, ccy)} logged (${res.txId}).`, 'success');
+                } catch (e) {
+                    showApiError(e);
+                } finally {
+                    sendBusy = false;
+                    setBusy('srSubmitBtn', false);
+                }
                 return;
             }
 
-            if (fundingSourceVal === 'WALLET') {
-                const currentBal = round2(appState.balances[ccy] || 0);
-                if (amount > currentBal) {
-                    showGlobalAlert(
-                        `Insufficient ${ccy} wallet balance (${formatMoney(currentBal, ccy)} available). Deposit funds in Wallet or choose another funding source.`,
-                        'error'
-                    );
-                    showToast(`Insufficient ${ccy} balance.`, 'error');
-                    return;
-                }
+            const currentBal = round2(appState.balances[ccy] || 0);
+            if (amount > currentBal) {
+                showGlobalAlert(
+                    `Insufficient ${ccy} wallet balance (${formatMoney(currentBal, ccy)} available). Deposit funds in Wallet first.`,
+                    'error'
+                );
+                showToast(`Insufficient ${ccy} balance.`, 'error');
+                return;
             }
 
-            const fundingLabel = getFundingSourceLabel(fundingSourceVal);
-
-            if (usdEq > 100.00) {
-                pendingHighValueSend = {
-                    recipient,
-                    ccy,
-                    amount,
-                    usdEq,
-                    fundingSourceVal,
-                    fundingLabel,
-                    note,
-                    payout
-                };
+            const payload = { recipient, ccy, amount, note, payout };
+            // the server is the judge of the PIN rule; asking first just saves a round trip
+            if (round2(toUsd(amount, ccy)) > appState.pinThresholdUsd) {
+                pendingHighValueSend = { run: info => executeCompletedSend(payload, info) };
                 openPinVerifyModal();
                 return;
             }
-
-            executeCompletedSend({
-                recipient,
-                ccy,
-                amount,
-                usdEq,
-                fundingSourceVal,
-                fundingLabel,
-                note,
-                payout
-            });
+            await executeCompletedSend(payload);
         }
 
         // =====================================================================
-        // PAYMENT RAILS: LIVE M-PESA (DARAJA) + HONEST STATUSES
-        // The M-Pesa keys live in your Supabase functions "mpesa" (STK push top-ups) and "mpesa-pay" (B2C payouts),
-        // the same ones the Acacia Pay payout app uses. Balances only change when Safaricom reports the result.
-        // Bank and card have no gateway connected, so those stay Pending/Processing until confirmed by hand.
+        // PAYMENT HELPERS (the actual money logic runs on the server)
         // =====================================================================
-        const MPESA_PUSH_API = AcaciaCloud.URL + '/functions/v1/mpesa';
-        const MPESA_PAY_API = AcaciaCloud.URL + '/functions/v1/mpesa-pay';
-        const PAID_STATES = ['paid', 'success', 'completed'];
-        const FAILED_STATES = ['failed', 'cancelled', 'canceled', 'expired', 'timeout', 'rejected'];
-
         function phone254(v) {
             let p = String(v || '').replace(/[\s\-()]/g, '').replace(/^\+/, '');
             if (/^0\d{9}$/.test(p)) p = '254' + p.slice(1);
@@ -2995,31 +3010,6 @@
             return p;
         }
         const isSafaricom = p => /^254[17]\d{8}$/.test(p);
-
-        // e.rejected === true: the service said no, so nothing was started.
-        // e.rejected === false: outcome unknown (network drop or server error), so never assume it failed.
-        async function mpesaCall(url, body) {
-            const u = getSession();
-            let r;
-            try {
-                r = await fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(Object.assign({ company: u.companyId }, body))
-                });
-            } catch (_) {
-                const e = new Error('Could not reach the M-Pesa service. Check your connection.');
-                e.rejected = false;
-                throw e;
-            }
-            const j = await r.json().catch(() => ({}));
-            if (!r.ok || j.ok === false) {
-                const e = new Error(j.error || j.message || 'M-Pesa service not available (' + r.status + ')');
-                e.rejected = r.status < 500;
-                throw e;
-            }
-            return j;
-        }
 
         const STATUS_STYLES = {
             Completed:  'bg-emerald-500/15 text-emerald-600 dark:text-[#4ade80] border-emerald-500/30',
@@ -3034,114 +3024,27 @@
         const isIncomingType = tx => tx.type === 'DEPOSIT' || tx.type === 'RECEIVED';
         const isOpenTx = tx => tx.status === 'Pending' || tx.status === 'Processing';
 
-        // Closes an open transaction exactly once. Incoming money is credited only on "paid";
-        // outgoing money (already held out of the wallet) is given back on "failed".
-        function settleTx(tx, outcome, info) {
-            info = info || {};
-            if (!tx || !isOpenTx(tx)) return false;
-            if (outcome === 'paid') {
-                if (isIncomingType(tx)) {
-                    appState.balances[tx.currency] = round2((appState.balances[tx.currency] || 0) + tx.amount);
-                }
-                tx.status = 'Completed';
-                if (info.receipt) tx.mpesaReceipt = String(info.receipt);
-            } else {
-                if (!isIncomingType(tx) && tx.walletDebited !== false) {
-                    appState.balances[tx.currency] = round2((appState.balances[tx.currency] || 0) + tx.amount);
-                }
-                tx.status = 'Failed';
-                if (info.message) tx.failReason = String(info.message);
-            }
-            tx.settledAt = new Date().toISOString();
-            return true;
-        }
-
-        let paymentPollBusy = false;
-        async function pollOpenPayments() {
-            if (paymentPollBusy || !getSession() || !navigator.onLine) return;
-            const open = appState.transactions.filter(t => t.mpesa && isOpenTx(t));
-            if (!open.length) return;
-            paymentPollBusy = true;
-            let changed = false;
+        // Confirm or reject a bank / card / request entry. The server enforces who may do this:
+        // anything that would ADD money to the wallet needs a different administrator than the creator.
+        async function resolveManualTx(txId, outcome) {
             try {
-                for (const tx of open) {
-                    try {
-                        const j = tx.mpesa.kind === 'push'
-                            ? await mpesaCall(MPESA_PUSH_API, { action: 'status', checkout: tx.mpesa.checkout })
-                            : await mpesaCall(MPESA_PAY_API, { action: 'status', ref: tx.id });
-                        const st = String(j.state || '').toLowerCase();
-                        const outcome = PAID_STATES.includes(st) ? 'paid' : FAILED_STATES.includes(st) ? 'failed' : null;
-                        if (!outcome) continue;
-                        const live = appState.transactions.find(t => t.id === tx.id);
-                        if (live && settleTx(live, outcome, { receipt: j.receipt, message: j.message })) {
-                            changed = true;
-                            if (outcome === 'paid') {
-                                showToast(`M-Pesa ${isIncomingType(live) ? 'top-up received' : 'payment sent'}: ${formatMoney(live.amount, live.currency)} (${live.id}).`, 'success');
-                            } else {
-                                showToast(`M-Pesa ${isIncomingType(live) ? 'top-up' : 'payment'} ${live.id} failed${j.message ? ': ' + j.message : ''}.${isIncomingType(live) ? '' : ' Your wallet was refunded.'}`, 'error');
-                            }
-                        }
-                    } catch (e) {
-                        console.warn('M-Pesa status check:', e.message);
-                    }
-                }
-            } finally {
-                paymentPollBusy = false;
-            }
-            if (changed) {
-                saveState();
-                renderAllViews();
-                if (activeReceiptTxId) openReceiptModal(activeReceiptTxId);
-            }
-        }
-        setInterval(pollOpenPayments, 8000);
-
-        async function submitMpesaPayout(txId, remarks) {
-            const find = () => appState.transactions.find(t => t.id === txId);
-            const tx = find();
-            if (!tx || !tx.mpesa) return;
-            try {
-                await mpesaCall(MPESA_PAY_API, {
-                    action: 'b2c',
-                    ref: tx.id,
-                    amount: tx.amount,
-                    phone: tx.mpesa.phone,
-                    remarks: String(remarks || tx.counterparty).slice(0, 100)
-                });
+                await api('resolve', { tx_id: txId, outcome });
+                await refreshState();
+                showToast(outcome === 'paid' ? 'Confirmed.' : 'Marked as not completed.', outcome === 'paid' ? 'success' : 'info');
             } catch (e) {
-                if (e.rejected) {
-                    const live = find();
-                    if (live && settleTx(live, 'failed', { message: e.message })) {
-                        saveState();
-                        renderAllViews();
-                    }
-                    showToast(`M-Pesa declined the payment: ${e.message}. Your wallet was refunded.`, 'error');
-                } else {
-                    showToast('Could not confirm the M-Pesa payment yet. Do not send it again; the app keeps checking and will update the status.', 'warning');
-                }
-                return;
+                showApiError(e);
             }
-            showToast('M-Pesa payment submitted. Waiting for Safaricom to confirm.', 'info');
-            setTimeout(pollOpenPayments, 4000);
-        }
-
-        // Manual confirmation for rails with no gateway (bank, card, Acacia transfers, requests)
-        function resolveManualTx(txId, outcome) {
-            const tx = appState.transactions.find(t => t.id === txId);
-            if (!tx || tx.mpesa) return;
-            if (!settleTx(tx, outcome === 'paid' ? 'paid' : 'failed', { message: 'Marked as not completed' })) return;
-            saveState();
-            renderAllViews();
-            openReceiptModal(txId);
-            showToast(outcome === 'paid'
-                ? (isIncomingType(tx) ? `Marked as received. ${formatMoney(tx.amount, tx.currency)} added to your ${tx.currency} wallet.` : 'Marked as paid.')
-                : (isIncomingType(tx) ? 'Marked as not received.' : 'Marked as failed. Your wallet was refunded.'), outcome === 'paid' ? 'success' : 'info');
         }
 
         function checkPaymentNow() {
             showToast('Checking with Safaricom…', 'info');
-            pollOpenPayments();
+            refreshState(true);
         }
+
+        // statuses move on the server (Safaricom calls it directly); this page just keeps up
+        setInterval(() => {
+            if (getToken() && navigator.onLine && !document.hidden && appState.transactions.some(isOpenTx)) refreshState(true);
+        }, 8000);
 
         function getFundingSourceLabel(val) {
             if (!val || val === 'WALLET') return 'Acacia Pay Wallet Balance';
@@ -3153,44 +3056,46 @@
             return 'Acacia Pay Wallet Balance';
         }
 
-        async function executeCompletedSend(payload) {
-            const payout = payload.payout || { method: 'ACACIA', label: 'Acacia Pay', details: null };
-            const fromWallet = payload.fundingSourceVal === 'WALLET';
-            const viaMpesa = payout.method === 'MPESA';
-
-            if (fromWallet) {
-                appState.balances[payload.ccy] = round2((appState.balances[payload.ccy] || 0) - payload.amount);
-            }
-
-            const tx = {
-                id: generateTxId(),
-                type: 'SENT',
-                subtype: 'TRANSFER',
-                status: 'Processing',
-                counterparty: payload.recipient,
-                amount: payload.amount,
-                currency: payload.ccy,
-                usdEquivalent: payload.usdEq,
-                fundingSource: payload.fundingLabel,
-                payoutMethod: payout.method,
-                payoutDetails: payout.details,
-                walletDebited: fromWallet,
-                note: payload.note || (viaMpesa ? 'M-Pesa transfer' : 'Transfer'),
-                timestamp: new Date().toISOString()
+        async function executeCompletedSend(payload, pinInfo) {
+            const payout = payload.payout;
+            const body = {
+                recipient: payload.recipient, currency: payload.ccy, amount: payload.amount, note: payload.note,
+                payout_method: payout.method, payout_details: payout.details
             };
-            if (viaMpesa) tx.mpesa = { kind: 'b2c', phone: phone254(payout.details.phone) };
-            else tx.manual = true;
+            if (pinInfo) Object.assign(body, pinInfo);
+            const key = 'send|' + JSON.stringify([payload.recipient, payload.ccy, payload.amount, payout.method, payout.details, payload.note]);
 
-            appState.transactions.unshift(tx);
-            saveState();
-            resetSendRequestForm();
-            renderAllViews();
-
-            if (viaMpesa) {
-                showToast(`Sending ${formatMoney(payload.amount, payload.ccy)} to ${payload.recipient} by M-Pesa…`, 'info');
-                await submitMpesaPayout(tx.id, `${payload.recipient} ${payload.note || ''}`);
-            } else {
-                showToast(`Recorded as Processing (${tx.id}). Open the receipt to mark it paid once the money has been delivered.`, 'info');
+            sendBusy = true;
+            setBusy('srSubmitBtn', true);
+            try {
+                const res = await runAction('send', body, key);
+                closePinModal();
+                pendingHighValueSend = null;
+                resetSendRequestForm();
+                await refreshState();
+                if (res.unconfirmed) {
+                    showToast(res.message, 'warning');
+                } else if (payout.method === 'MPESA') {
+                    showToast(`Sending ${formatMoney(payload.amount, payload.ccy)} to ${payload.recipient} by M-Pesa. Waiting for Safaricom to confirm.`, 'info');
+                } else {
+                    showToast(`Recorded as Processing (${res.txId}). Open the receipt and mark it paid once the money has been delivered.`, 'info');
+                }
+            } catch (e) {
+                if (e.code === 'pin_required' || e.code === 'pin_setup_required') {
+                    pendingHighValueSend = { run: info => executeCompletedSend(payload, info) };
+                    openPinVerifyModal(e.code === 'pin_setup_required');
+                } else if ((e.code === 'bad_pin' || e.code === 'pin_locked') && pendingHighValueSend) {
+                    showPinError(e);
+                } else {
+                    closePinModal();
+                    pendingHighValueSend = null;
+                    showApiError(e);
+                    if (e.code === 'insufficient_funds') showGlobalAlert(e.message, 'error');
+                    if (e.code !== 'offline') refreshState();   // the server may have refused after recording it (refund)
+                }
+            } finally {
+                sendBusy = false;
+                setBusy('srSubmitBtn', false);
             }
         }
 
@@ -3208,25 +3113,28 @@
         // =====================================================================
         // 2FA PIN VERIFICATION / FIRST-TIME SETUP MODAL
         // =====================================================================
-        function openPinVerifyModal() {
+        let pinModalSetup = false;
+        function openPinVerifyModal(forceSetup) {
             const modal = document.getElementById('pinVerifyModal');
             const title = document.getElementById('pinVerifyTitle');
             const subtitle = document.getElementById('pinVerifySubtitle');
             const label = document.getElementById('pinVerifyLabel');
             const input = document.getElementById('pinVerifyInput');
             const err = document.getElementById('pinVerifyError');
+            const limit = formatMoney(appState.pinThresholdUsd, 'USD');
 
             err.classList.add('hidden');
             err.textContent = '';
             input.value = '';
+            pinModalSetup = forceSetup === true || !appState.pinSet;
 
-            if (!appState.pin) {
+            if (pinModalSetup) {
                 title.textContent = 'Set Your 4-Digit Security PIN';
-                subtitle.textContent = 'Create a 4-digit PIN to authorize transfers above $100.00 USD.';
+                subtitle.textContent = `Create a 4-digit PIN to authorize payments above ${limit} USD.`;
                 label.textContent = 'Create new 4-digit PIN';
             } else {
                 title.textContent = 'Verify 4-Digit Security PIN';
-                subtitle.textContent = 'Transfer exceeds $100.00 USD equivalent.';
+                subtitle.textContent = `This payment is above ${limit} USD equivalent.`;
                 label.textContent = 'Enter your 4-digit PIN';
             }
 
@@ -3235,11 +3143,23 @@
             setTimeout(() => input.focus(), 50);
         }
 
-        function cancelPinVerification() {
-            pendingHighValueSend = null;
+        function closePinModal() {
             const modal = document.getElementById('pinVerifyModal');
             modal.classList.add('hidden');
             modal.classList.remove('flex');
+        }
+
+        function cancelPinVerification() {
+            pendingHighValueSend = null;
+            closePinModal();
+        }
+
+        function showPinError(e) {
+            const err = document.getElementById('pinVerifyError');
+            const left = e.data && Number.isFinite(e.data.remaining) ? ` ${e.data.remaining} ${e.data.remaining === 1 ? 'try' : 'tries'} left.` : '';
+            err.textContent = (e.message || 'Incorrect PIN.') + left;
+            err.classList.remove('hidden');
+            document.getElementById('pinVerifyInput').value = '';
         }
 
         async function handlePinVerifySubmit(event) {
@@ -3254,35 +3174,8 @@
                 err.classList.remove('hidden');
                 return;
             }
-
-            if (!appState.pin) {
-                appState.pin = await hashPin(entered);
-                saveState();
-                renderSidebar();
-                showToast('4-digit Security PIN created and saved.', 'info');
-            } else {
-                const stored = appState.pin;
-                const legacy = /^\d{4}$/.test(stored);
-                const ok = legacy ? entered === stored : (await hashPin(entered)) === stored;
-                if (!ok) {
-                    err.textContent = 'Incorrect 4-digit PIN. Please try again.';
-                    err.classList.remove('hidden');
-                    return;
-                }
-                if (legacy) {
-                    appState.pin = await hashPin(entered);
-                    saveState();
-                }
-            }
-
-            if (!pendingHighValueSend) return;
-            const payload = pendingHighValueSend;
-            pendingHighValueSend = null;
-            const modal = document.getElementById('pinVerifyModal');
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-
-            executeCompletedSend(payload);
+            // the PIN is checked on the server (with lockout); it is never stored or compared in this page
+            await pendingHighValueSend.run(pinModalSetup ? { new_pin: entered } : { pin: entered });
         }
 
         // =====================================================================
@@ -3325,9 +3218,11 @@
             document.getElementById('fxConvertedOutput').textContent = formatMoney(outputAmt, toCcy);
         }
 
-        function handleConvertFxSubmit(event) {
+        let convertBusy = false;
+        async function handleConvertFxSubmit(event) {
             event.preventDefault();
             hideGlobalAlert();
+            if (convertBusy) return;
 
             const fromCcy = document.getElementById('fxFromCcy').value;
             const toCcy = document.getElementById('fxToCcy').value;
@@ -3341,42 +3236,26 @@
                 showToast('Select two different currencies to convert.', 'warning');
                 return;
             }
-
             const avail = round2(appState.balances[fromCcy] || 0);
             if (fromAmt > avail) {
-                showGlobalAlert(
-                    `Insufficient ${fromCcy} balance (${formatMoney(avail, fromCcy)} available) for this FX conversion.`,
-                    'error'
-                );
+                showGlobalAlert(`Insufficient ${fromCcy} balance (${formatMoney(avail, fromCcy)} available) for this FX conversion.`, 'error');
                 showToast(`Insufficient ${fromCcy} balance.`, 'error');
                 return;
             }
 
-            const toAmt = round2(convertBetweenCurrencies(fromAmt, fromCcy, toCcy));
-            appState.balances[fromCcy] = round2(avail - fromAmt);
-            appState.balances[toCcy] = round2((appState.balances[toCcy] || 0) + toAmt);
-
-            const tx = {
-                id: generateTxId(),
-                type: 'CONVERTED',
-                subtype: 'FX_SWAP',
-                status: 'Completed',
-                counterparty: `${fromCcy} → ${toCcy} Wallet`,
-                amount: fromAmt,
-                currency: fromCcy,
-                convertedAmount: toAmt,
-                convertedCurrency: toCcy,
-                usdEquivalent: round2(toUsd(fromAmt, fromCcy)),
-                fundingSource: `${fromCcy} Wallet Balance`,
-                note: `Converted ${formatMoney(fromAmt, fromCcy)} to ${formatMoney(toAmt, toCcy)}`,
-                timestamp: new Date().toISOString()
-            };
-
-            appState.transactions.unshift(tx);
-            saveState();
-            document.getElementById('fxFromAmount').value = '';
-            renderAllViews();
-            showToast(`Converted ${formatMoney(fromAmt, fromCcy)} → ${formatMoney(toAmt, toCcy)} (${tx.id}).`, 'success');
+            convertBusy = true;
+            try {
+                // the amount you receive is worked out on the server with its own rates
+                const res = await runAction('convert', { from: fromCcy, to: toCcy, amount: fromAmt }, `fx|${fromCcy}|${toCcy}|${fromAmt}`);
+                document.getElementById('fxFromAmount').value = '';
+                await refreshState();
+                const tx = appState.transactions.find(t => t.id === res.txId);
+                showToast(tx ? `Converted ${formatMoney(tx.amount, tx.currency)} → ${formatMoney(tx.convertedAmount, tx.convertedCurrency)} (${tx.id}).` : 'Converted.', 'success');
+            } catch (e) {
+                showApiError(e);
+            } finally {
+                convertBusy = false;
+            }
         }
 
         // =====================================================================
@@ -3599,7 +3478,7 @@
                 const incoming = isIncomingType(tx);
                 actions.innerHTML = `
                     <p class="text-xs text-[var(--text-muted)] sub-surface rounded-xl p-2.5">
-                        No gateway is connected for this channel, so it stays ${escapeHtml(tx.status)} until you confirm it.
+                        No payment gateway is connected for this channel, so it stays ${escapeHtml(tx.status)} until confirmed. To protect the wallet, anything that would add money here (confirming a deposit, or refunding a failed payout) must be confirmed by a different administrator than the one who created it.
                     </p>
                     <div class="flex gap-2">
                         <button type="button" onclick="resolveManualTx('${escapeHtml(tx.id)}', 'paid')" class="${btnCls} btn-accent">
@@ -3759,9 +3638,11 @@
             }
         }
 
+        let walletBusy = false;
         async function handleWalletFundsSubmit(event) {
             event.preventDefault();
             hideGlobalAlert();
+            if (walletBusy) return;
 
             const methodId = document.getElementById('wfMethodSelect').value;
             const ccy = document.getElementById('wfCurrency').value;
@@ -3777,7 +3658,6 @@
                 ? `${linked.provider} (${linked.type} • ${linked.identifier})`
                 : 'Linked Account Channel';
 
-            // M-Pesa checks shared by deposit and withdraw: KES, whole shillings, Safaricom number
             const mpesaChecks = phone => {
                 if (ccy !== 'KES') { showToast('M-Pesa works in Kenya shillings. Set the currency to KES.', 'error'); return false; }
                 if (!Number.isInteger(amount)) { showToast('M-Pesa uses whole shillings only. Enter an amount like 500.', 'error'); return false; }
@@ -3785,8 +3665,38 @@
                 return true;
             };
 
-            const submitBtn = document.getElementById('wfSubmitBtn');
-            const setBusy = b => { submitBtn.disabled = b; submitBtn.classList.toggle('opacity-60', b); };
+            const run = async (action, body, keyParts, pinInfo) => {
+                walletBusy = true;
+                setBusy('wfSubmitBtn', true);
+                try {
+                    const res = await runAction(action, Object.assign({}, body, pinInfo || {}), `${action}|${JSON.stringify(keyParts)}`);
+                    closePinModal();
+                    pendingHighValueSend = null;
+                    document.getElementById('wfAmount').value = '';
+                    clearPayoutFields('wf');
+                    document.getElementById('wfPayoutMethod').value = 'SAVED';
+                    updatePayoutFields('wf');
+                    await refreshState();
+                    return res;
+                } catch (e) {
+                    if (action === 'withdraw' && (e.code === 'pin_required' || e.code === 'pin_setup_required')) {
+                        pendingHighValueSend = { run: info => run(action, body, keyParts, info) };
+                        openPinVerifyModal(e.code === 'pin_setup_required');
+                    } else if ((e.code === 'bad_pin' || e.code === 'pin_locked') && pendingHighValueSend) {
+                        showPinError(e);
+                    } else {
+                        closePinModal();
+                        pendingHighValueSend = null;
+                        showApiError(e);
+                        if (e.code === 'insufficient_funds') showGlobalAlert(e.message, 'error');
+                        if (e.code !== 'offline') refreshState();
+                    }
+                    return null;
+                } finally {
+                    walletBusy = false;
+                    setBusy('wfSubmitBtn', false);
+                }
+            };
 
             if (walletAction === 'DEPOSIT') {
                 const payout = collectPayoutDetails('wf');
@@ -3796,67 +3706,26 @@
                 }
                 const isManualEntry = payout.method !== 'SAVED';
                 const viaMpesa = payout.method === 'MPESA' || (!isManualEntry && linked && linked.type === 'M-Pesa');
-                const depositLabel = isManualEntry ? describePayout(payout.method, payout.details) : methodLabel;
 
-                const tx = {
-                    id: generateTxId(),
-                    type: 'DEPOSIT',
-                    subtype: 'TOP_UP',
-                    status: 'Pending',
-                    counterparty: depositLabel,
-                    amount: amount,
-                    currency: ccy,
-                    usdEquivalent: round2(toUsd(amount, ccy)),
-                    fundingSource: depositLabel,
-                    payoutMethod: isManualEntry ? payout.method : null,
-                    payoutDetails: isManualEntry ? payout.details : null,
-                    note: `Deposit of ${formatMoney(amount, ccy)} into ${ccy} wallet`,
-                    timestamp: new Date().toISOString()
-                };
-
+                let res;
                 if (viaMpesa) {
                     const phone = phone254(isManualEntry ? payout.details.phone : linked.identifier);
                     if (!mpesaChecks(phone)) return;
-                    setBusy(true);
-                    let j;
-                    try {
-                        j = await mpesaCall(MPESA_PUSH_API, { action: 'push', phone, amount, ref: tx.id });
-                        if (!j.checkout) throw Object.assign(new Error('The M-Pesa service did not return a payment reference.'), { rejected: true });
-                    } catch (e) {
-                        setBusy(false);
-                        showToast(e.message, 'error');
-                        return;
+                    res = await run('deposit', { method: 'MPESA', currency: ccy, amount, phone }, [ccy, amount, phone]);
+                    if (res) {
+                        showToast('Check the phone and enter the M-Pesa PIN. Your wallet is credited when Safaricom confirms.', 'info');
                     }
-                    setBusy(false);
-                    tx.mpesa = { kind: 'push', checkout: j.checkout, phone };
-                    tx.payoutMethod = 'MPESA';
-                    tx.payoutDetails = { phone };
-                    tx.note = `M-Pesa top-up of ${formatMoney(amount, ccy)}: waiting for the PIN on ${phone}`;
                 } else {
-                    tx.manual = true;
-                    tx.note = `Deposit of ${formatMoney(amount, ccy)}: awaiting confirmation that the money arrived`;
-                }
-
-                appState.transactions.unshift(tx);
-                saveState();
-                document.getElementById('wfAmount').value = '';
-                clearPayoutFields('wf');
-                document.getElementById('wfPayoutMethod').value = 'SAVED';
-                updatePayoutFields('wf');
-                renderAllViews();
-                if (viaMpesa) {
-                    showToast('Check the phone and enter the M-Pesa PIN. Your wallet is credited when Safaricom confirms.', 'info');
-                    setTimeout(pollOpenPayments, 5000);
-                } else {
-                    showToast(`Deposit ${tx.id} is Pending. Open its receipt and confirm once the money has arrived.`, 'info');
+                    res = await run('deposit', {
+                        method: 'MANUAL', currency: ccy, amount, payout_method: payout.method,
+                        payout_details: payout.details, label: methodLabel
+                    }, [ccy, amount, payout.method, payout.details, methodLabel]);
+                    if (res) showToast(`Deposit ${res.txId} is Pending. A different administrator confirms it once the money has arrived.`, 'info');
                 }
             } else {
                 const avail = round2(appState.balances[ccy] || 0);
                 if (amount > avail) {
-                    showGlobalAlert(
-                        `Cannot withdraw ${formatMoney(amount, ccy)}: only ${formatMoney(avail, ccy)} available in ${ccy} balance.`,
-                        'error'
-                    );
+                    showGlobalAlert(`Cannot withdraw ${formatMoney(amount, ccy)}: only ${formatMoney(avail, ccy)} available in ${ccy} balance.`, 'error');
                     showToast(`Insufficient ${ccy} balance to withdraw.`, 'error');
                     return;
                 }
@@ -3864,34 +3733,14 @@
                 const phone = viaMpesa ? phone254(linked.identifier) : '';
                 if (viaMpesa && !mpesaChecks(phone)) return;
 
-                appState.balances[ccy] = round2(avail - amount);
-                const tx = {
-                    id: generateTxId(),
-                    type: 'WITHDRAW',
-                    subtype: 'PAYOUT',
-                    status: 'Processing',
-                    counterparty: methodLabel,
-                    amount: amount,
-                    currency: ccy,
-                    usdEquivalent: round2(toUsd(amount, ccy)),
-                    fundingSource: `${ccy} Wallet Balance`,
-                    walletDebited: true,
-                    note: `Withdrawal of ${formatMoney(amount, ccy)} via ${methodLabel}`,
-                    timestamp: new Date().toISOString()
-                };
-                if (viaMpesa) tx.mpesa = { kind: 'b2c', phone };
-                else tx.manual = true;
-
-                appState.transactions.unshift(tx);
-                saveState();
-                document.getElementById('wfAmount').value = '';
-                renderAllViews();
-
-                if (viaMpesa) {
-                    showToast(`Withdrawing ${formatMoney(amount, ccy)} to ${phone} by M-Pesa…`, 'info');
-                    await submitMpesaPayout(tx.id, 'Wallet withdrawal');
-                } else {
-                    showToast(`Withdrawal ${tx.id} is Processing. Open its receipt and mark it paid once the money has gone out.`, 'info');
+                const body = viaMpesa
+                    ? { method: 'MPESA', currency: ccy, amount, phone, label: methodLabel }
+                    : { method: 'MANUAL', currency: ccy, amount, label: methodLabel };
+                const res = await run('withdraw', body, [ccy, amount, methodLabel]);
+                if (res) {
+                    showToast(res.unconfirmed ? res.message : (viaMpesa
+                        ? `Withdrawing ${formatMoney(amount, ccy)} to ${phone} by M-Pesa…`
+                        : `Withdrawal ${res.txId} is Processing. Open its receipt and mark it paid once the money has gone out.`), res.unconfirmed ? 'warning' : 'info');
                 }
             }
         }
@@ -3954,6 +3803,8 @@
             document.getElementById('secName').value = appState.user.name || '';
             document.getElementById('secHandle').value = appState.user.handle || '';
             document.getElementById('secPin').value = '';
+            document.getElementById('secOldPin').value = '';
+            document.getElementById('secOldPinWrap').classList.toggle('hidden', !appState.pinSet);
             const err = document.getElementById('secPinError');
             err.classList.add('hidden');
             err.textContent = '';
@@ -3969,64 +3820,58 @@
             modal.classList.remove('flex');
         }
 
-        // The PIN syncs to the cloud with the rest of the data, so it is stored as a salted SHA-256 hash.
-        // (Old plain 4-digit PINs still work and are upgraded the next time they are used.)
-        async function hashPin(pin) {
-            const u = getSession();
-            const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`acx-wallet-pin:${u ? u.companyId : ''}:${pin}`));
-            return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-        }
-
         async function handleSaveSecuritySettings(event) {
             event.preventDefault();
             const nameVal = document.getElementById('secName').value.trim();
             const handleVal = document.getElementById('secHandle').value.trim();
             const pinVal = document.getElementById('secPin').value.trim();
+            const oldPin = document.getElementById('secOldPin').value.trim();
             const err = document.getElementById('secPinError');
+            err.classList.add('hidden');
 
             if (pinVal && !/^\d{4}$/.test(pinVal)) {
                 err.textContent = '4-digit PIN must contain exactly 4 digits (0-9).';
                 err.classList.remove('hidden');
                 return;
             }
-
-            appState.user = { name: nameVal, handle: handleVal };
-            if (pinVal) {
-                appState.pin = await hashPin(pinVal);
+            if (pinVal && appState.pinSet && !/^\d{4}$/.test(oldPin)) {
+                err.textContent = 'Enter your current PIN to change it.';
+                err.classList.remove('hidden');
+                return;
             }
 
+            if (pinVal) {
+                try {
+                    await api('pin', { new_pin: pinVal, old_pin: appState.pinSet ? oldPin : undefined });
+                    appState.pinSet = true;
+                } catch (e) {
+                    err.textContent = e.message + (e.data && Number.isFinite(e.data.remaining) ? ` ${e.data.remaining} tries left.` : '');
+                    err.classList.remove('hidden');
+                    return;
+                }
+            }
+
+            appState.user = { name: nameVal, handle: handleVal };
             saveState();
             closeSecurityModal();
             renderAllViews();
             showToast('Profile and security settings saved.', 'success');
         }
 
-        function openResetModal() {
-            const modal = document.getElementById('resetModal');
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
-        }
-
-        function closeResetModal() {
-            const modal = document.getElementById('resetModal');
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-        }
-
-        function confirmResetAllData() {
-            appState = createFreshZeroState();
-            saveState();   // writes the empty wallet, which also syncs to the company's cloud copy
-            transferMode = 'send';
-            walletAction = 'DEPOSIT';
-            activityFilter = 'ALL';
-            pendingHighValueSend = null;
-            activeDeckIndex = 0;
+        // Refresh: reloads everything from the server (balances, transactions, contacts, methods, profile).
+        // It deletes nothing, same as pressing F5.
+        async function refreshNow() {
+            if (!navigator.onLine) {
+                showToast('You are offline. Showing the last saved view.', 'warning');
+                return;
+            }
+            const icon = document.getElementById('refreshIcon');
+            icon.classList.add('animate-spin');
             hideGlobalAlert();
-            closeResetModal();
-            navigateTo('dashboard');
-            showToast('All wallet data reset to zero.', 'info');
+            const ok = await refreshState(true);
+            icon.classList.remove('animate-spin');
+            if (ok) showToast('Refreshed. Everything is up to date.', 'success');
         }
-
 
         // =====================================================================
         // VIEW 6: REPORTS (ALL TRANSACTIONS)
@@ -4262,22 +4107,26 @@
             const company = document.getElementById('siCompany').value.trim();
             const email = document.getElementById('siEmail').value.trim().toLowerCase();
             const pass = document.getElementById('siPass').value;
-            if (!company || !email || !pass) return authError('siErr', 'Enter your company name, email and password.');
+            if (!email || !pass) return authError('siErr', 'Enter your email and password.');
 
             setAuthBusy('siBtn', true, 'Login');
-            let u;
+            let r;
             try {
-                u = await AcaciaCloud.signIn(email, pass, company);
+                r = await api('login', { email, password: pass, company });
             } catch (x) {
                 setAuthBusy('siBtn', false, 'Login');
-                return authError('siErr', x.code === 'blocked' ? x.message : (x.message || 'Could not reach Acacia. Check your connection.'));
+                return authError('siErr', x.message || 'Could not reach the wallet server.');
             }
             setAuthBusy('siBtn', false, 'Login');
-            if (!u) return authError('siErr', 'That email and password combination was not found.');
+            startSession(r, email, company);
+        }
 
+        function startSession(r, email, company) {
             try { localStorage.setItem(lastLoginKey, JSON.stringify({ email, company })); } catch (_) {}
-            localStorage.setItem(SESSION_KEY, JSON.stringify({ email: u.email, name: u.name, companyId: u.companyId, companyName: u.company }));
+            localStorage.setItem(TOKEN_KEY, r.token);
+            localStorage.setItem(SESSION_KEY, JSON.stringify(r.user));
             document.getElementById('siPass').value = '';
+            document.getElementById('suPass').value = '';
             document.getElementById('authScreen').classList.add('hidden');
             document.getElementById('bootLoader').classList.remove('hidden');
             bootApp();
@@ -4294,109 +4143,73 @@
             if (pass.length < 6) return authError('suErr', 'Password must be at least 6 characters.');
 
             setAuthBusy('suBtn', true, 'Create account');
-            let r;
+            let reg;
             try {
-                r = await AcaciaCloud.register({ company, name, email, password: pass });
+                reg = await AcaciaCloud.register({ company, name, email, password: pass });
             } catch (x) {
                 setAuthBusy('suBtn', false, 'Create account');
                 return authError('suErr', x.code === 'exists'
                     ? 'This company already has an account with that email. Use Login.'
                     : (x.message || 'Could not create the account.'));
             }
-            setAuthBusy('suBtn', false, 'Create account');
-            if (r.blocked) return authError('suErr', 'Account created. ' + r.blocked);
-
-            try { localStorage.setItem(lastLoginKey, JSON.stringify({ email, company })); } catch (_) {}
-            localStorage.setItem(SESSION_KEY, JSON.stringify({ email, name, companyId: r.companyId, companyName: company }));
-            document.getElementById('suPass').value = '';
-            document.getElementById('authScreen').classList.add('hidden');
-            document.getElementById('bootLoader').classList.remove('hidden');
-            bootApp();
+            if (reg.blocked) {
+                setAuthBusy('suBtn', false, 'Create account');
+                return authError('suErr', 'Account created. ' + reg.blocked);
+            }
+            try {
+                const r = await api('login', { email, password: pass, company: reg.companyId });
+                setAuthBusy('suBtn', false, 'Create account');
+                startSession(r, email, company);
+            } catch (x) {
+                setAuthBusy('suBtn', false, 'Create account');
+                authError('suErr', 'Account created. ' + (x.message || 'Please log in.'));
+            }
         }
 
-        function signOut() {
-            try { AcaciaCloud.stop(); } catch (_) {}   // sends any unsynced changes first
+        async function signOut() {
+            try { await api('logout'); } catch (_) {}   // ends the session on the server too
+            localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem(SESSION_KEY);
             location.reload();
         }
 
-        // Wallets saved on this device before cloud sync existed are copied into the company's synced slot, once.
-        function adoptLegacyData(u) {
-            try {
-                const dk = dataKeyFor(u.companyId);
-                if (localStorage.getItem(dk) != null) return;
-                if (localStorage.getItem('acx_wallet_legacy_adopted')) return;
-                const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-                if (!legacy) return;
-                localStorage.setItem(dk, legacy);
-                localStorage.setItem('acx_wallet_legacy_adopted', u.companyId);
-            } catch (_) {}
-        }
-
         async function bootApp() {
             const u = getSession();
-            if (!u || !AcaciaCloud.isCloudId(u.companyId)) {
-                localStorage.removeItem(SESSION_KEY);
+            if (!u || !getToken()) {
                 showAuth('in');
                 return;
             }
-
-            adoptLegacyData(u);
-
-            let result = 'ok';
             try {
-                result = await AcaciaCloud.start({ companyId: u.companyId, email: u.email, role: 'admin' });
-            } catch (_) {}
-            if (String(result).indexOf('blocked:') === 0) {
-                alert(String(result).slice(8));
-                return signOut();
+                const st = await api('state');
+                try { appState.activeView = localStorage.getItem('acx_wallet_view_' + u.companyId) || 'dashboard'; } catch (_) {}
+                applyServerState(st);
+            } catch (e) {
+                if (e.code === 'unauthorized') return;
+                if (e.code === 'offline' && loadCachedState()) {
+                    showToast('Offline: showing your last saved view. Payments need a connection.', 'warning');
+                } else {
+                    document.getElementById('bootLoader').classList.add('hidden');
+                    showAuth('in');
+                    authError('siErr', e.message);
+                    return;
+                }
             }
-
-            loadState();
-            if (!appState.user.name && u.name) appState.user.name = u.name;
             document.getElementById('bootLoader').classList.add('hidden');
             document.getElementById('authScreen').classList.add('hidden');
-            lastCloudCheck = Date.now();
             navigateTo(appState.activeView || 'dashboard');
-            refreshLiveRates();
-            pollOpenPayments();
         }
 
-        // Pull changes made on other devices when the app comes back to the foreground or the network returns
-        let lastCloudCheck = 0;
-        async function refreshFromCloud() {
-            const u = getSession();
-            if (!u || !navigator.onLine) return;
-            if (Date.now() - lastCloudCheck < 30000) return;
-            lastCloudCheck = Date.now();
-            const key = storageKey();
-            const before = localStorage.getItem(key);
-            try {
-                await AcaciaCloud.start({ companyId: u.companyId, email: u.email, role: 'admin' });
-            } catch (_) {
-                return;
-            }
-            if (localStorage.getItem(key) !== before) {
-                const keepView = appState.activeView;
-                loadState();
-                appState.activeView = keepView;
-                renderAllViews();
-                showToast('Synced the latest data from your other devices.', 'info');
-            }
-            pollOpenPayments();
-        }
-
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshFromCloud(); });
-        window.addEventListener('online', () => {
-            try { AcaciaCloud.flush(); } catch (_) {}
-            refreshFromCloud();
-            refreshLiveRates();
-            pollOpenPayments();
+        // keep up when the app comes back to the foreground or the connection returns
+        let lastForegroundRefresh = 0;
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden || !getToken() || Date.now() - lastForegroundRefresh < 15000) return;
+            lastForegroundRefresh = Date.now();
+            refreshState(true);
         });
+        window.addEventListener('online', () => { if (getToken()) refreshState(true); });
 
         document.addEventListener('DOMContentLoaded', () => {
             initTheme();
-            loadCachedFxRates();
             bootApp();
         });
     </script>
