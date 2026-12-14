@@ -4,6 +4,8 @@
 
 export interface Deps {
   rpc: (fn: string, p: unknown) => Promise<any>;
+  // calls a platform function with its own named arguments (used for the shared Acacia login: acx_login / acx_logout)
+  rpcRaw?: (fn: string, args: Record<string, unknown>) => Promise<{ status: number; body: any }>;
   fetch: typeof fetch;
   env: (k: string) => string | undefined;
 }
@@ -172,6 +174,16 @@ export function createHandler(d: Deps) {
     return res;
   }
 
+  // same company matching as the POS: by name, by company id, or by an earlier company name
+  function companyMatches(row: Json, company: string): boolean {
+    const n = company.trim().toLowerCase();
+    if (!n) return true;
+    const x = row?.data ?? {};
+    const low = (v: unknown) => String(v ?? "").toLowerCase();
+    if (low(x.companyName) === n || low(x.companyId) === n || low(row?.company_id) === n) return true;
+    return Array.isArray(x.previousCompanyNames) && x.previousCompanyNames.some((v: unknown) => low(v) === n);
+  }
+
   // ---------------------------------------------------------------- validation
   const CCY = ["USD", "EUR", "KES"];
   const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -288,12 +300,38 @@ export function createHandler(d: Deps) {
       const l2 = await d.rpc("wallet_login_check", { key: ipKey, limit: 40 });
       if (l1.locked || l2.locked) return fail(req, "rate_limited", 429);
 
-      const cand = await d.rpc("wallet_login_candidates", { email, company });
-      if (cand.error) return fail(req, "server_config", 500);
-      const good: Json[] = [];
-      for (const c of cand.candidates as Json[]) {
-        if (!c.hash || !c.salt) continue;
-        if (safeEqual(await sha256(`${c.salt}:${password}`), String(c.hash))) good.push(c);
+      // 1) the shared Acacia login: the same server-side password check Books and POS use
+      let good: Json[] | null = null;
+      if (d.rpcRaw) {
+        try {
+          const res = await d.rpcRaw("acx_login", { p_email: email, p_password: password, p_company: null });
+          if (res.status === 200 && Array.isArray(res.body)) {
+            const rows = res.body as Json[];
+            // the session it opened is not needed here (the wallet has its own), so close it straight away
+            for (const r of rows) {
+              if (/^[0-9a-f]{64}$/.test(String(r?.session ?? ""))) {
+                try { await d.rpcRaw("acx_logout", { p_token: r.session }); } catch { /* best effort */ }
+              }
+            }
+            good = rows.filter((r) => companyMatches(r, company)).map((r) => {
+              const x = r.data ?? {};
+              return {
+                company_id: String(r.company_id ?? x.companyId ?? ""), company_name: String(x.companyName ?? ""),
+                name: String(x.name ?? x.fullName ?? x.username ?? email.split("@")[0]), role: String(x.role ?? "admin"),
+              };
+            }).filter((a) => a.company_id);
+          }
+        } catch { /* fall back to the stored-hash check below */ }
+      }
+      // 2) if acx_login is not installed or not reachable, check the stored salted hash (same scheme the apps use)
+      if (good === null) {
+        const cand = await d.rpc("wallet_login_candidates", { email, company });
+        if (cand.error) return fail(req, "server_config", 500);
+        good = [];
+        for (const c of cand.candidates as Json[]) {
+          if (!c.hash || !c.salt) continue;
+          if (safeEqual(await sha256(`${c.salt}:${password}`), String(c.hash))) good.push(c);
+        }
       }
       if (good.length === 0) {
         await d.rpc("wallet_login_fail", { key: emailKey });

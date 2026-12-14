@@ -226,6 +226,50 @@ check("logout revokes the session", r.status === 401);
 r = await handler(new Request("https://x.supabase.co/functions/v1/wallet-api", { method: "GET" }));
 check("GET refused", r.status === 400 || r.status === 405);
 
+
+// ---------------- shared Acacia login (acx_login), as used by Books and POS
+{
+  const logouts: string[] = [];
+  const plat: Record<string, any[]> = {
+    "p@plat.com|good-pass": [{ company_id: "ACC-9", data: { companyName: "Plat Co", companyId: "ACC-9", fullName: "Pat Platform", role: "admin", previousCompanyNames: ["Old Plat"] }, session: "a".repeat(64) }],
+    "multi@x.com|same": [
+      { company_id: "ACC-7", data: { companyName: "Seven", fullName: "M", role: "admin" }, session: "b".repeat(64) },
+      { company_id: "ACC-8", data: { companyName: "Eight", fullName: "M", role: "user" }, session: "c".repeat(64) }],
+  };
+  const rpcRaw = async (fn: string, args: any) => {
+    if (fn === "acx_logout") { logouts.push(args.p_token); return { status: 200, body: null }; }
+    if (fn === "acx_login") {
+      const rows = plat[`${args.p_email}|${args.p_password}`];
+      return { status: 200, body: rows ?? [] };
+    }
+    return { status: 404, body: null };
+  };
+  const h2 = createHandler({ rpc: rpc1, rpcRaw, fetch: fakeFetch as any, env: (k) => env[k] });
+  const p2 = async (body: any) => { const r = await h2(new Request("https://x.supabase.co/functions/v1/wallet-api", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })); return { status: r.status, j: await r.json() }; };
+
+  let q = await p2({ action: "login", email: "p@plat.com", password: "good-pass", company: "Plat Co" });
+  check("platform login (acx_login) signs in a user that has no stored hash", q.status === 200 && q.j.user.companyId === "ACC-9" && q.j.user.name === "Pat Platform" && q.j.user.role === "Administrator", q.j);
+  check("the platform session it opened is closed again", logouts.includes("a".repeat(64)));
+  q = await p2({ action: "login", email: "p@plat.com", password: "good-pass", company: "Old Plat" });
+  check("an earlier company name still matches", q.status === 200 && q.j.user.companyId === "ACC-9");
+  q = await p2({ action: "login", email: "p@plat.com", password: "good-pass", company: "Nope Inc" });
+  check("wrong company -> refused", q.status === 401);
+  q = await p2({ action: "login", email: "p@plat.com", password: "wrong" });
+  check("platform says no -> refused (no fallback to old hashes)", q.status === 401);
+  q = await p2({ action: "login", email: "a@acme.com", password: "pw-A-123", company: "Acme Ltd" });
+  check("platform says no to a stored-hash user -> still refused (server decides)", q.status === 401);
+  q = await p2({ action: "login", email: "multi@x.com", password: "same" });
+  check("one login in two companies asks for the company", q.status === 409);
+  q = await p2({ action: "login", email: "multi@x.com", password: "same", company: "ACC-8" });
+  check("company id picks the right one, and non-admin role is kept", q.status === 200 && q.j.user.companyId === "ACC-8" && q.j.user.role === "user");
+  // username login falls back to the hash path through the same candidate lookup
+  const h3 = createHandler({ rpc: rpc1, rpcRaw: async () => ({ status: 404, body: null }), fetch: fakeFetch as any, env: (k) => env[k] });
+  await db.query("insert into app_accounts values ($1,$2,$3,$4::jsonb)", ["u@acme.com", "uname", "ACC-1", JSON.stringify({ companyName: "Acme Ltd", fullName: "User Name", role: "admin", passwordSalt: "su", passwordHash: await sha("su:pw-U-123") })]);
+  const r3 = await h3(new Request("https://x.supabase.co/functions/v1/wallet-api", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "login", email: "uname", password: "pw-U-123", company: "Acme Ltd" }) }));
+  const j3 = await r3.json();
+  check("acx_login missing -> falls back to stored hash, and a username works like in POS", r3.status === 200 && j3.user.companyId === "ACC-1", j3);
+}
+
 const integ = (await db.query("select wallet_integrity() r")).rows[0] as any;
 check("ledger reconciles with balances after all of that", integ.r.length === 0, integ.r);
 console.log(`\n${pass} passed, ${failN} failed`);

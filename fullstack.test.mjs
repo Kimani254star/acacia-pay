@@ -6,7 +6,6 @@ import {createHandler} from './handler.ts';
 
 const base='./';
 let html=fs.readFileSync(base+'index.html','utf8').replace(/<script src="https:[^>]*><\/script>/g,'').replace(/<link[^>]*href="https:[^>]*>/g,'').replace('<script>\n        tailwind.config','<script>\n        window.tailwind={};tailwind.config');
-html=html.replace('<script src="acacia-cloud.js"></script>','<script>'+fs.readFileSync(base+'acacia-cloud.js','utf8')+'</script>');
 
 // ---- real database + real server code
 const db=new PGlite();

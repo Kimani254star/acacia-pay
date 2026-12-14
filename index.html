@@ -241,13 +241,13 @@
                 <div class="text-center space-y-2">
                     <img src="acaciabooks-logo.png" alt="Acacia" class="w-14 h-14 rounded-2xl mx-auto">
                     <h1 id="authTitle" class="text-xl font-extrabold tracking-tight text-[var(--text-primary)]">Login</h1>
-                    <p class="text-xs text-[var(--text-muted)]">Acacia Pay uses your Books login: same email, company name and password.</p>
+                    <p class="text-xs text-[var(--text-muted)]">Same Acacia account as Books and POS: your email (or username), company and password.</p>
                 </div>
 
                 <form id="siForm" onsubmit="doSignIn(event)" class="space-y-3.5">
                     <div>
-                        <label for="siEmail" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Email</label>
-                        <input id="siEmail" type="email" autocomplete="email" class="theme-input w-full rounded-xl px-3.5 py-2.5 text-sm" placeholder="you@company.com">
+                        <label for="siEmail" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Email or username</label>
+                        <input id="siEmail" type="text" autocomplete="username" class="theme-input w-full rounded-xl px-3.5 py-2.5 text-sm" placeholder="you@company.com or username">
                     </div>
                     <div>
                         <label for="siCompany" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Company Name</label>
@@ -260,31 +260,7 @@
                     <p id="siErr" class="hidden text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2"></p>
                     <button id="siBtn" type="submit" class="btn-accent w-full rounded-xl font-extrabold text-sm py-3 px-4 transition">Login</button>
                     <p class="text-center text-xs text-[var(--text-muted)]">
-                        New here? <a href="#" onclick="setAuthTab('up');return false" class="font-bold text-[var(--accent-primary)] hover:underline">Create account</a>
-                    </p>
-                </form>
-
-                <form id="suForm" onsubmit="doSignUp(event)" class="hidden space-y-3.5">
-                    <div>
-                        <label for="suCompany" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Company Name</label>
-                        <input id="suCompany" type="text" autocomplete="organization" class="theme-input w-full rounded-xl px-3.5 py-2.5 text-sm" placeholder="Your company">
-                    </div>
-                    <div>
-                        <label for="suName" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Your Name</label>
-                        <input id="suName" type="text" autocomplete="name" class="theme-input w-full rounded-xl px-3.5 py-2.5 text-sm" placeholder="Full name">
-                    </div>
-                    <div>
-                        <label for="suEmail" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Email</label>
-                        <input id="suEmail" type="email" autocomplete="email" class="theme-input w-full rounded-xl px-3.5 py-2.5 text-sm" placeholder="you@company.com">
-                    </div>
-                    <div>
-                        <label for="suPass" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Password</label>
-                        <input id="suPass" type="password" autocomplete="new-password" class="theme-input w-full rounded-xl px-3.5 py-2.5 text-sm" placeholder="6+ characters">
-                    </div>
-                    <p id="suErr" class="hidden text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2"></p>
-                    <button id="suBtn" type="submit" class="btn-accent w-full rounded-xl font-extrabold text-sm py-3 px-4 transition">Create account</button>
-                    <p class="text-center text-xs text-[var(--text-muted)]">
-                        <a href="#" onclick="setAuthTab('in');return false" class="font-bold text-[var(--accent-primary)] hover:underline">Back to login</a>
+                        New company? Create it in <a href="https://acacia-books.vercel.app/" target="_blank" rel="noopener" class="font-bold text-[var(--accent-primary)] hover:underline">Acacia Books</a>, then log in here.
                     </p>
                 </form>
             </div>
@@ -1661,7 +1637,6 @@
     <!-- Toast Notification Container -->
     <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 lg:left-auto lg:right-6 lg:translate-x-0 z-50 flex flex-col gap-2 w-[92vw] max-w-sm pointer-events-none"></div>
 
-    <script src="acacia-cloud.js"></script>
     <script>
         // =====================================================================
         // CONSTANTS, THEME MANAGEMENT & FRESH ZERO-DATA STATE
@@ -1671,9 +1646,11 @@
         // SECURITY MODEL: this page never owns any money. Balances and transactions live on the server
         // (Supabase database, reachable only through the "wallet-api" function after a login check).
         // The page shows them and asks for actions; it cannot set a balance, credit a deposit or skip a check.
-        // AcaciaCloud is only used to create a brand-new Acacia account.
-        AcaciaCloud.init({ app: 'paywallet', dataKey: c => 'acx_unused_' + c });
-        const WALLET_API = AcaciaCloud.URL + '/functions/v1/wallet-api';
+        // Same Supabase project and public key as Acacia Books and Acacia POS. Sign-in uses the same Acacia account.
+        const SUPA_URL = 'https://xglsampckermarjpczdf.supabase.co';
+        const SUPA_KEY = 'sb_publishable_x-dPR7pzhvJgag9soW0I8w_yfKTmi6A';
+        const BOOKS_URL = 'https://acacia-books.vercel.app/';
+        const WALLET_API = SUPA_URL + '/functions/v1/wallet-api';
         const SESSION_KEY = 'acx_wallet_session';
         const TOKEN_KEY = 'acx_wallet_token';
 
@@ -1804,10 +1781,22 @@
             try {
                 r = await fetch(WALLET_API, {
                     method: 'POST',
-                    headers: Object.assign({ 'Content-Type': 'application/json', apikey: AcaciaCloud.KEY }, token ? { Authorization: 'Bearer ' + token } : {}),
+                    headers: Object.assign({ 'Content-Type': 'application/json', apikey: SUPA_KEY }, token ? { Authorization: 'Bearer ' + token } : {}),
                     body: JSON.stringify(Object.assign({ action }, body || {}))
                 });
             } catch (_) {
+                // A browser reports "blocked by the server's CORS rules" and "no internet" the same way.
+                // A no-cors probe tells them apart: it only fails when the server is truly unreachable.
+                let reachable = false;
+                if (navigator.onLine) {
+                    try { await fetch(WALLET_API, { method: 'GET', mode: 'no-cors' }); reachable = true; } catch (__) {}
+                }
+                if (location.protocol === 'file:') {
+                    throw apiError('blocked', 'Open the wallet from its https website address. It cannot run from a file on your computer.');
+                }
+                if (reachable) {
+                    throw apiError('blocked', `The wallet server answered but did not accept this site (${location.origin}). The administrator should check that the wallet-api function is deployed with --no-verify-jwt and that WALLET_ALLOWED_ORIGINS includes exactly ${location.origin}`);
+                }
                 throw apiError('offline', 'Cannot reach the wallet server. Check your internet connection.');
             }
             const j = await r.json().catch(() => ({}));
@@ -4068,10 +4057,9 @@
         // =====================================================================
         const lastLoginKey = 'acx_wallet_last';
 
-        function showAuth(tab) {
+        function showAuth() {
             document.getElementById('bootLoader').classList.add('hidden');
             document.getElementById('authScreen').classList.remove('hidden');
-            setAuthTab(tab || 'in');
             try {
                 const q = new URLSearchParams(location.search);
                 const last = JSON.parse(localStorage.getItem(lastLoginKey) || localStorage.getItem('acx_pay_last') || '{}');
@@ -4080,12 +4068,6 @@
                 if (em) document.getElementById('siEmail').value = em;
                 if (co) document.getElementById('siCompany').value = co;
             } catch (_) {}
-        }
-
-        function setAuthTab(t) {
-            document.getElementById('siForm').classList.toggle('hidden', t !== 'in');
-            document.getElementById('suForm').classList.toggle('hidden', t === 'in');
-            document.getElementById('authTitle').textContent = t === 'in' ? 'Login' : 'Create account';
         }
 
         function authError(id, msg) {
@@ -4126,44 +4108,9 @@
             localStorage.setItem(TOKEN_KEY, r.token);
             localStorage.setItem(SESSION_KEY, JSON.stringify(r.user));
             document.getElementById('siPass').value = '';
-            document.getElementById('suPass').value = '';
             document.getElementById('authScreen').classList.add('hidden');
             document.getElementById('bootLoader').classList.remove('hidden');
             bootApp();
-        }
-
-        async function doSignUp(event) {
-            event.preventDefault();
-            document.getElementById('suErr').classList.add('hidden');
-            const company = document.getElementById('suCompany').value.trim();
-            const email = document.getElementById('suEmail').value.trim().toLowerCase();
-            const pass = document.getElementById('suPass').value;
-            const name = document.getElementById('suName').value.trim() || email;
-            if (!company || !email) return authError('suErr', 'Company name and email are required.');
-            if (pass.length < 6) return authError('suErr', 'Password must be at least 6 characters.');
-
-            setAuthBusy('suBtn', true, 'Create account');
-            let reg;
-            try {
-                reg = await AcaciaCloud.register({ company, name, email, password: pass });
-            } catch (x) {
-                setAuthBusy('suBtn', false, 'Create account');
-                return authError('suErr', x.code === 'exists'
-                    ? 'This company already has an account with that email. Use Login.'
-                    : (x.message || 'Could not create the account.'));
-            }
-            if (reg.blocked) {
-                setAuthBusy('suBtn', false, 'Create account');
-                return authError('suErr', 'Account created. ' + reg.blocked);
-            }
-            try {
-                const r = await api('login', { email, password: pass, company: reg.companyId });
-                setAuthBusy('suBtn', false, 'Create account');
-                startSession(r, email, company);
-            } catch (x) {
-                setAuthBusy('suBtn', false, 'Create account');
-                authError('suErr', 'Account created. ' + (x.message || 'Please log in.'));
-            }
         }
 
         async function signOut() {

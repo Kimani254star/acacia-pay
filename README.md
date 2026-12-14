@@ -1,14 +1,16 @@
 # Acacia Pay Wallet
 
 Multi-currency wallet: send, request, convert, deposit, withdraw and reports, with live M-Pesa.
-Installable on phone and desktop (PWA). The app holds no money and no secrets: balances, PINs and payments
+Installable on phone and desktop (PWA). It uses the same Supabase project (`xglsampckermarjpczdf`) and the same Acacia account as Acacia Books and Acacia POS:
+sign in with your Books email (or username), company and password. New companies are created in Books.
+The app holds no money and no secrets: balances, PINs and payments
 live in Supabase behind the `wallet-api` function.
 
 All files sit in one folder:
 
 | Files | What they are |
 |---|---|
-| `index.html`, `sw.js`, `manifest.webmanifest`, `acacia-cloud.js`, icons and logo | the app (GitHub Pages serves these) |
+| `index.html`, `sw.js`, `manifest.webmanifest`, icons and logo | the app (GitHub Pages serves these) |
 | `wallet_schema.sql` | the database: ledger tables and rules. Run once on Supabase |
 | `index.ts`, `handler.ts` | the `wallet-api` server function (deploy to Supabase, not a website file) |
 | `sql.test.js`, `api.test.ts`, `fullstack.test.mjs`, `package.json` | automated tests |

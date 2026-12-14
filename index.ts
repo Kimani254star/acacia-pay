@@ -17,4 +17,14 @@ async function rpc(fn: string, p: unknown) {
   return j;
 }
 
-Deno.serve(createHandler({ rpc, fetch, env: (k) => Deno.env.get(k) }));
+// the shared Acacia login functions take their own named arguments
+async function rpcRaw(fn: string, args: Record<string, unknown>) {
+  const r = await fetch(`${url}/rest/v1/rpc/${fn}`, {
+    method: "POST",
+    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+  });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+
+Deno.serve(createHandler({ rpc, rpcRaw, fetch, env: (k) => Deno.env.get(k) }));
