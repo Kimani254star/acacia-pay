@@ -1,9 +1,9 @@
 import { PGlite } from "npm:@electric-sql/pglite";
-import { createHandler } from "../supabase/functions/wallet-api/handler.ts";
+import { createHandler } from "./handler.ts";
 
 const db = new PGlite();
 await db.exec(`create table app_accounts(login_id text, username text, company_id text, data jsonb);`);
-await db.exec(Deno.readTextFileSync("../supabase/migrations/20261214000000_wallet_schema.sql"));
+await db.exec(Deno.readTextFileSync("./wallet_schema.sql"));
 const enc = new TextEncoder();
 const sha = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)))).map((b) => b.toString(16).padStart(2, "0")).join("");
 async function addAcct(email: string, company: string, cid: string, role: string, pw: string, name: string) {

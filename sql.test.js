@@ -1,8 +1,10 @@
-const {PGlite}=require('@electric-sql/pglite');const fs=require('fs');
+import {PGlite} from '@electric-sql/pglite';
+import fs from 'fs';
+
 (async()=>{
   const db=new PGlite();
   await db.exec(`create table app_accounts(login_id text, username text, company_id text, data jsonb);`);
-  await db.exec(fs.readFileSync('../supabase/migrations/20261214000000_wallet_schema.sql','utf8'));
+  await db.exec(fs.readFileSync('./wallet_schema.sql','utf8'));
   console.log('schema loaded OK');
   const q=async(fn,p)=>(await db.query(`select ${fn}($1::jsonb) r`,[JSON.stringify(p)])).rows[0].r;
   let ok=true;const check=(n,c,extra)=>{console.log((c?'PASS':'FAIL')+'  '+n+(c?'':'  '+JSON.stringify(extra)));if(!c)ok=false};

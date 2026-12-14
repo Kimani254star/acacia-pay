@@ -2,16 +2,16 @@ import {JSDOM} from 'jsdom';
 import fs from 'fs';
 import nodeCrypto from 'crypto';
 import {PGlite} from '@electric-sql/pglite';
-import {createHandler} from '../supabase/functions/wallet-api/handler.ts';
+import {createHandler} from './handler.ts';
 
-const base='../';
+const base='./';
 let html=fs.readFileSync(base+'index.html','utf8').replace(/<script src="https:[^>]*><\/script>/g,'').replace(/<link[^>]*href="https:[^>]*>/g,'').replace('<script>\n        tailwind.config','<script>\n        window.tailwind={};tailwind.config');
 html=html.replace('<script src="acacia-cloud.js"></script>','<script>'+fs.readFileSync(base+'acacia-cloud.js','utf8')+'</script>');
 
 // ---- real database + real server code
 const db=new PGlite();
 await db.exec(`create table app_accounts(login_id text, username text, company_id text, data jsonb);`);
-await db.exec(fs.readFileSync('../supabase/migrations/20261214000000_wallet_schema.sql','utf8'));
+await db.exec(fs.readFileSync('./wallet_schema.sql','utf8'));
 const sha=s=>nodeCrypto.createHash('sha256').update(s).digest('hex');
 for (const [email,role,pw,name] of [['a@acme.com','admin','pw-A-123','Amy Admin'],['b@acme.com','admin','pw-B-123','Ben Admin']]) {
   await db.query('insert into app_accounts values ($1,$2,$3,$4::jsonb)',[email,name,'ACC-1',JSON.stringify({companyName:'Acme Ltd',fullName:name,role,passwordSalt:'s',passwordHash:sha('s:'+pw)})]);
