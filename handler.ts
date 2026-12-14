@@ -364,7 +364,7 @@ export function createHandler(d: Deps) {
         if (Array.isArray(p.linkedMethods)) {
           prefs.linkedMethods = p.linkedMethods.slice(0, 50).map((m: Json) => ({
             id: str(m?.id, 60), type: str(m?.type, 30), provider: str(m?.provider, 80), identifier: str(m?.identifier, 80),
-            label: str(m?.label, 80), addedAt: str(m?.addedAt, 40),
+            region: str(m?.region, 40), isDefault: m?.isDefault === true, label: str(m?.label, 80), addedAt: str(m?.addedAt, 40),
           })).filter((m: Json) => m.id);
         }
         if (p.user && typeof p.user === "object") prefs.user = { name: str(p.user.name, 80), handle: str(p.user.handle, 60) };

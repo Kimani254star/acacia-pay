@@ -1,0 +1,12 @@
+{
+  "name": "wallet-tests",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test:sql": "node sql.test.js",
+    "test:api": "deno run -A api.test.ts",
+    "test:full": "node --experimental-strip-types --no-warnings fullstack.test.mjs",
+    "test": "npm run test:sql && npm run test:api && npm run test:full"
+  },
+  "dependencies": { "@electric-sql/pglite": "^0.6.3", "jsdom": "^26.0.0" }
+}
