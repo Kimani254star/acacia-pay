@@ -53,7 +53,10 @@ const MESSAGES: Record<string, string> = {
 
 export function createHandler(d: Deps) {
   const env = d.env;
-  const allowed = (env("WALLET_ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  // accepts "https://site.app", "https://site.app/" or a full page address; only the origin part is used
+  const allowed = (env("WALLET_ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
+    try { return new URL(s).origin; } catch { return s.replace(/\/+$/, ""); }
+  });
 
   function cors(req: Request): Record<string, string> {
     const origin = req.headers.get("origin") ?? "";
